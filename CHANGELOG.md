@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.3.10](https://github.com/icoretech/mattermost-voice-messages/compare/v0.3.9...v0.3.10) (2026-12-03)
+
+
+### Dependencies
+
+* update dependency @biomejs/biome to v2.6.10 ([#96](https://github.com/icoretech/mattermost-voice-messages/issues/96)) ([3c98980](https://github.com/icoretech/mattermost-voice-messages/commit/3c98980c07f68bc7e758cc07eb364ce7e7b86a73))
+* update dependency node to v26.14.0 ([#94](https://github.com/icoretech/mattermost-voice-messages/issues/94)) ([50a4442](https://github.com/icoretech/mattermost-voice-messages/commit/50a444284621dd833863a08566e09345a46d724d))
+* update dependency sharp to v0.35.6 ([#92](https://github.com/icoretech/mattermost-voice-messages/issues/92)) ([2114ff3](https://github.com/icoretech/mattermost-voice-messages/commit/2114ff312cd451ec91f9c5f53a1c15d86e83db70))
+* update vite-ecosystem ([#95](https://github.com/icoretech/mattermost-voice-messages/issues/95)) ([9b887ec](https://github.com/icoretech/mattermost-voice-messages/commit/9b887ec205b01368d72ba51e9589d63aad5f7278))
+
 ## [0.3.9](https://github.com/icoretech/mattermost-voice-messages/compare/v0.3.8...v0.3.9) (2026-11-27)
 
 
