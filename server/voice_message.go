@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -60,6 +61,10 @@ func (p *Plugin) handleCreateVoiceMessage(w http.ResponseWriter, r *http.Request
 		http.Error(w, "Voice message limits are unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	if !limits.attachmentsEnabled {
+		http.Error(w, "Mattermost file attachments are disabled", http.StatusForbidden)
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, limits.maxBytes+multipartOverheadBytes)
 	req, handlerErr := parseVoiceMessageRequest(r, limits.maxBytes, configuration.clientTranscriptionEnabled())
 	if handlerErr != nil {
@@ -72,37 +77,9 @@ func (p *Plugin) handleCreateVoiceMessage(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	if _, appErr := p.API.GetChannelMember(req.channelID, userID); appErr != nil {
-		http.Error(w, "Not a channel member", http.StatusForbidden)
+	if err := p.authorizeVoiceUpload(userID, req, limits); err != nil {
+		http.Error(w, err.message, err.status)
 		return
-	}
-
-	if !p.API.HasPermissionToChannel(userID, req.channelID, model.PermissionCreatePost) {
-		http.Error(w, "Missing create post permission", http.StatusForbidden)
-		return
-	}
-
-	if !p.API.HasPermissionToChannel(userID, req.channelID, model.PermissionUploadFile) {
-		http.Error(w, "Missing upload file permission", http.StatusForbidden)
-		return
-	}
-
-	channel, appErr := p.API.GetChannel(req.channelID)
-	if appErr != nil {
-		writeAppError(w, appErr, "Could not get channel")
-		return
-	}
-	if channel == nil || channel.DeleteAt != 0 {
-		http.Error(w, "Channel is unavailable or archived", http.StatusForbidden)
-		return
-	}
-
-	if req.rootID != "" {
-		rootPost, appErr := p.API.GetPost(req.rootID)
-		if appErr != nil || rootPost == nil || rootPost.ChannelId != req.channelID {
-			http.Error(w, "Invalid root post", http.StatusBadRequest)
-			return
-		}
 	}
 
 	filename := model.SanitizeFilename("voice-message-" + strconv.FormatInt(time.Now().UnixMilli(), 10) + extensionForMime(req.mimeType))
@@ -113,7 +90,13 @@ func (p *Plugin) handleCreateVoiceMessage(w http.ResponseWriter, r *http.Request
 
 	fileInfo, appErr := p.API.UploadFile(req.data, req.channelID, filename)
 	if appErr != nil {
-		writeAppError(w, appErr, "Could not upload voice message")
+		err := appHandlerError(appErr, "Could not upload voice message")
+		http.Error(w, err.message, err.status)
+		return
+	}
+
+	if fileInfo == nil || !model.IsValidId(fileInfo.Id) {
+		http.Error(w, "Mattermost did not confirm the voice file upload", http.StatusBadGateway)
 		return
 	}
 
@@ -121,7 +104,18 @@ func (p *Plugin) handleCreateVoiceMessage(w http.ResponseWriter, r *http.Request
 	createdPost, appErr := p.API.CreatePost(post)
 	if appErr != nil {
 		p.API.LogWarn("voice message file uploaded but post creation failed", "file_id", fileInfo.Id, "channel_id", req.channelID)
-		writeAppError(w, appErr, "Could not create voice message post")
+		err := appHandlerError(appErr, "Could not create voice message post")
+		http.Error(w, err.message, err.status)
+		return
+	}
+
+	if createdPost == nil || !model.IsValidId(createdPost.Id) {
+		http.Error(w, "Mattermost did not confirm voice post creation; check the channel before retrying", http.StatusBadGateway)
+		return
+	}
+	if !slices.Contains(createdPost.FileIds, fileInfo.Id) {
+		p.API.LogWarn("voice post created without its attachment", "post_id", createdPost.Id, "file_id", fileInfo.Id)
+		http.Error(w, "The post was created without its audio attachment", http.StatusBadGateway)
 		return
 	}
 
@@ -291,7 +285,7 @@ func extensionForMime(mimeType string) string {
 	return extension
 }
 
-func writeAppError(w http.ResponseWriter, appErr *model.AppError, fallback string) {
+func appHandlerError(appErr *model.AppError, fallback string) *handlerError {
 	status := appErr.StatusCode
 	if status == 0 {
 		status = http.StatusInternalServerError
@@ -300,5 +294,5 @@ func writeAppError(w http.ResponseWriter, appErr *model.AppError, fallback strin
 	if message == "" {
 		message = fallback
 	}
-	http.Error(w, message, status)
+	return &handlerError{status: status, message: message}
 }

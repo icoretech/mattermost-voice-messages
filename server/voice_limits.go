@@ -1,6 +1,10 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/mattermost/mattermost/server/public/model"
+)
 
 const (
 	bytesPerMiB                        int64 = 1024 * 1024
@@ -10,8 +14,11 @@ const (
 )
 
 type voiceLimits struct {
-	maxBytes      int64
-	maxDurationMS int64
+	attachmentsEnabled    bool
+	teamRestrictedDMs     bool
+	uploadPoliciesEnabled bool
+	maxBytes              int64
+	maxDurationMS         int64
 }
 
 func cloneInt64Pointer(value *int64) *int64 {
@@ -64,5 +71,11 @@ func (p *Plugin) voiceLimits(configuration *configuration) (voiceLimits, error) 
 	if maxBytes == 0 || maxBytes > serverMaxBytes {
 		maxBytes = serverMaxBytes
 	}
-	return voiceLimits{maxBytes: maxBytes, maxDurationMS: configuration.maxRecordingDurationSeconds() * 1000}, nil
+	return voiceLimits{
+		maxBytes:              maxBytes,
+		maxDurationMS:         configuration.maxRecordingDurationSeconds() * 1000,
+		attachmentsEnabled:    boolValue(serverConfiguration.FileSettings.EnableFileAttachments, false),
+		teamRestrictedDMs:     serverConfiguration.TeamSettings.RestrictDirectMessage != nil && *serverConfiguration.TeamSettings.RestrictDirectMessage == model.DirectMessageTeam,
+		uploadPoliciesEnabled: boolValue(serverConfiguration.AccessControlSettings.EnableAttributeBasedAccessControl, false) && (serverConfiguration.FeatureFlags == nil || serverConfiguration.FeatureFlags.PermissionPolicies),
+	}, nil
 }

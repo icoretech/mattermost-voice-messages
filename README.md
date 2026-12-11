@@ -118,6 +118,9 @@ Access is inherited from Mattermost permissions:
 - Users must be members of the target channel.
 - Users must have permission to create posts in the channel.
 - Users must have permission to upload files in the channel.
+- Disabling Mattermost file attachments also disables the recorder and its upload endpoint.
+- In direct and group conversations on a server that restricts direct messages to teammates, the recorder requires a shared active team among active participants, including bots.
+- If an enforced channel policy controls attachment uploads, use Mattermost's native attachment control. Only the native upload path can evaluate that policy for a new file.
 
 ## Development
 

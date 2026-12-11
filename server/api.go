@@ -19,6 +19,11 @@ func (p *Plugin) initRouter() *mux.Router {
 }
 
 func (p *Plugin) ServeHTTP(c *plugin.Context, w http.ResponseWriter, r *http.Request) {
+	// The RPC writer obtains its header map lazily. If the connection already
+	// closed, Header returns nil and even http.Error would panic.
+	if w.Header() == nil {
+		return
+	}
 	p.router.ServeHTTP(w, r)
 }
 

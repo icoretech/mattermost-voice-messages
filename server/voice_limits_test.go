@@ -16,7 +16,7 @@ import (
 )
 
 func testServerConfig(maxBytes int64) *model.Config {
-	return &model.Config{FileSettings: model.FileSettings{MaxFileSize: new(maxBytes)}}
+	return &model.Config{FileSettings: model.FileSettings{MaxFileSize: new(maxBytes), EnableFileAttachments: new(true)}}
 }
 
 func TestVoiceLimitsResolveConfiguration(t *testing.T) {
@@ -178,8 +178,9 @@ func TestVoiceUploadDurationLimit(t *testing.T) {
 				api.On("GetChannelMember", channelID, userID).Return(&model.ChannelMember{}, (*model.AppError)(nil))
 				api.On("HasPermissionToChannel", userID, channelID, mock.Anything).Return(true)
 				api.On("GetChannel", channelID).Return(&model.Channel{Id: channelID}, (*model.AppError)(nil))
-				api.On("UploadFile", mock.Anything, channelID, mock.Anything).Return(&model.FileInfo{Id: model.NewId()}, (*model.AppError)(nil)).Once()
-				api.On("CreatePost", mock.Anything).Return(&model.Post{Id: model.NewId()}, (*model.AppError)(nil)).Once()
+				fileID := model.NewId()
+				api.On("UploadFile", mock.Anything, channelID, mock.Anything).Return(&model.FileInfo{Id: fileID}, (*model.AppError)(nil)).Once()
+				api.On("CreatePost", mock.Anything).Return(&model.Post{Id: model.NewId(), FileIds: model.StringArray{fileID}}, (*model.AppError)(nil)).Once()
 			}
 			req := newVoiceMultipartRequest(t, map[string]string{"channel_id": channelID, "duration_ms": tc.duration}, "voice.webm", "audio/webm", validWebMAudioBytes())
 			req.Header.Set("Mattermost-User-ID", userID)
@@ -210,8 +211,9 @@ func TestVoiceUploadUsesLiveServerLimit(t *testing.T) {
 	api.On("GetChannelMember", channelID, userID).Return(&model.ChannelMember{}, (*model.AppError)(nil)).Once()
 	api.On("HasPermissionToChannel", userID, channelID, mock.Anything).Return(true).Twice()
 	api.On("GetChannel", channelID).Return(&model.Channel{Id: channelID}, (*model.AppError)(nil)).Once()
-	api.On("UploadFile", audio, channelID, mock.Anything).Return(&model.FileInfo{Id: model.NewId()}, (*model.AppError)(nil)).Once()
-	api.On("CreatePost", mock.Anything).Return(&model.Post{Id: model.NewId()}, (*model.AppError)(nil)).Once()
+	fileID := model.NewId()
+	api.On("UploadFile", audio, channelID, mock.Anything).Return(&model.FileInfo{Id: fileID}, (*model.AppError)(nil)).Once()
+	api.On("CreatePost", mock.Anything).Return(&model.Post{Id: model.NewId(), FileIds: model.StringArray{fileID}}, (*model.AppError)(nil)).Once()
 	// When the same audio is uploaded at the exact boundary, then after the limit shrinks.
 	for _, want := range []int{http.StatusCreated, http.StatusRequestEntityTooLarge} {
 		req := newVoiceMultipartRequest(t, map[string]string{"channel_id": channelID, "duration_ms": "1"}, "voice.webm", "audio/webm", audio)

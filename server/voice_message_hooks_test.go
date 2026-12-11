@@ -18,13 +18,14 @@ func TestMessageWillBePostedAnnotatesSingleAudioFile(t *testing.T) {
 	fileID := model.NewId()
 	post := &model.Post{
 		Id:      model.NewId(),
+		UserId:  model.NewId(),
 		Type:    "",
 		FileIds: model.StringArray{fileID},
 		Props: model.StringInterface{
 			"existing": "kept",
 		},
 	}
-	api.On("GetFileInfo", fileID).Return(&model.FileInfo{Id: fileID, Name: "mobile.m4a", Size: 42, MimeType: "audio/mp4"}, (*model.AppError)(nil))
+	api.On("GetFileInfo", fileID).Return(&model.FileInfo{Id: fileID, CreatorId: post.UserId, Name: "mobile.m4a", Size: 42, MimeType: "audio/mp4"}, (*model.AppError)(nil))
 
 	updated, rejection := p.MessageWillBePosted(nil, post)
 
@@ -106,6 +107,8 @@ func TestMessageWillBePostedSkipsNonVoicePosts(t *testing.T) {
 			fileInfo:  nil,
 			expectAPI: true,
 		},
+		{name: "attached file", post: &model.Post{UserId: "owner", FileIds: model.StringArray{fileID}}, fileInfo: &model.FileInfo{Id: fileID, CreatorId: "owner", PostId: model.NewId(), MimeType: "audio/webm"}, expectAPI: true},
+		{name: "another user's upload", post: &model.Post{UserId: "author", FileIds: model.StringArray{fileID}}, fileInfo: &model.FileInfo{Id: fileID, CreatorId: "owner", MimeType: "audio/webm"}, expectAPI: true},
 		{
 			name:      "unsupported mime type",
 			post:      &model.Post{Type: "", FileIds: model.StringArray{fileID}},

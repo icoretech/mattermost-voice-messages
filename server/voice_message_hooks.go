@@ -29,6 +29,11 @@ func (p *Plugin) MessageWillBePosted(_ *plugin.Context, post *model.Post) (*mode
 		return nil, ""
 	}
 
+	// This hook runs before Mattermost attaches files and drops ineligible
+	// IDs. Do not copy metadata from an unrelated or already attached file.
+	if fileInfo.PostId != "" || fileInfo.DeleteAt != 0 || fileInfo.CreatorId != post.UserId || post.UserId == "" {
+		return nil, ""
+	}
 	mimeType, _, ok := detectVoiceAudio(fileInfo.MimeType)
 	if !ok {
 		return nil, ""
