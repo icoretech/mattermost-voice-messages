@@ -21,6 +21,13 @@ export type TranscriptionFrameProgress = {
   readonly progress: number;
 };
 
+export type LocalTranscriptionProgress = TranscriptionFrameProgress;
+export type LocalTranscriptionOptions = TranscriptionFrameOptions & {
+  readonly signal?: AbortSignal;
+  readonly onProgress?: (progress: LocalTranscriptionProgress) => void;
+  readonly onText?: (text: string) => void;
+};
+
 export type TranscriptionFrameRequest =
   | {
       readonly type: "start";

@@ -1,19 +1,18 @@
 import { getSiteBasePath } from "../api/site_base_path";
 import manifest from "../plugin/manifest";
-import type { LocalTranscriptionOptions } from "./client_transcription";
+import type { LocalTranscriptionOptions } from "./frame_protocol";
 import {
   parseTranscriptionFrameResponse,
   transcriptionFrameHandshake,
 } from "./frame_protocol";
 
-function createAbortError(): Error {
-  if (typeof DOMException === "function") {
-    return new DOMException("Transcription cancelled", "AbortError");
+export class TranscriptionFrameUnavailableError extends Error {
+  constructor() {
+    super(
+      "Could not start the local transcription frame. Check that the plugin frame can load under the site's frame and embedder policies.",
+    );
+    this.name = "TranscriptionFrameUnavailableError";
   }
-
-  const error = new Error("Transcription cancelled");
-  error.name = "AbortError";
-  return error;
 }
 
 function frameUrl(): string {
@@ -33,53 +32,7 @@ function createFrame(): HTMLIFrameElement {
   frame.hidden = true;
   frame.title = "Local transcription runtime";
   frame.setAttribute("aria-hidden", "true");
-  document.body.append(frame);
   return frame;
-}
-
-function waitForFrameReady(
-  frame: HTMLIFrameElement,
-  parentPort: MessagePort,
-  framePort: MessagePort,
-  signal: AbortSignal | undefined,
-): Promise<void> {
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const finish = (callback: () => void) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeout);
-      signal?.removeEventListener("abort", abortListener);
-      callback();
-    };
-    const abortListener = () => finish(() => reject(createAbortError()));
-    const timeout = setTimeout(() => {
-      finish(() =>
-        reject(new Error("Local transcription runtime did not start")),
-      );
-    }, 15_000);
-    signal?.addEventListener("abort", abortListener, { once: true });
-
-    parentPort.onmessage = (event: MessageEvent<unknown>) => {
-      const response = parseTranscriptionFrameResponse(event.data);
-      if (response?.type !== "ready") return;
-      finish(resolve);
-    };
-    parentPort.start();
-
-    frame.addEventListener(
-      "load",
-      () => {
-        if (signal?.aborted) return;
-        frame.contentWindow?.postMessage(
-          transcriptionFrameHandshake,
-          window.location.origin,
-          [framePort],
-        );
-      },
-      { once: true },
-    );
-  });
 }
 
 export async function transcribeVoiceMessageBlobInFrame(
@@ -87,28 +40,52 @@ export async function transcribeVoiceMessageBlobInFrame(
   mimeType: string,
   options: LocalTranscriptionOptions,
 ): Promise<string> {
-  if (options.signal?.aborted) {
-    throw createAbortError();
-  }
+  const { signal } = options;
+  signal?.throwIfAborted();
 
   const frame = createFrame();
-  const channel = new MessageChannel();
-  const parentPort = channel.port1;
-  const framePort = channel.port2;
-  let abortListener: (() => void) | undefined;
-
+  const { port1: port, port2: framePort } = new MessageChannel();
+  const startupError = () => new TranscriptionFrameUnavailableError();
+  let started = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let abort: (() => void) | undefined;
   try {
-    await waitForFrameReady(frame, parentPort, framePort, options.signal);
-    if (options.signal?.aborted) {
-      throw createAbortError();
-    }
-
     return await new Promise<string>((resolve, reject) => {
-      parentPort.onmessage = (event: MessageEvent<unknown>) => {
+      timer = setTimeout(() => reject(startupError()), 15_000);
+      abort = () => reject(signal?.reason);
+      const frameFailed = () =>
+        reject(
+          started
+            ? new Error("Local transcription frame disconnected")
+            : startupError(),
+        );
+      port.onmessageerror = () =>
+        reject(new Error("Could not read the local transcription response"));
+      port.onmessage = (event: MessageEvent<unknown>) => {
+        if (signal?.aborted) return;
         const response = parseTranscriptionFrameResponse(event.data);
+        // Decoder telemetry can be outside [0, 1], e.g. AAC priming timestamps.
+        // Ignore invalid messages; a later valid result still owns completion.
         if (!response) return;
         switch (response.type) {
           case "ready":
+            if (started) return;
+            clearTimeout(timer);
+            started = true;
+            try {
+              port.postMessage({
+                type: "start",
+                blob,
+                mimeType,
+                options: {
+                  model: options.model,
+                  quantization: options.quantization,
+                  language: options.language,
+                },
+              });
+            } catch (error) {
+              reject(error);
+            }
             return;
           case "progress":
             options.onProgress?.(response.progress);
@@ -127,29 +104,31 @@ export async function transcribeVoiceMessageBlobInFrame(
           }
         }
       };
-
-      abortListener = () => {
-        parentPort.postMessage({ type: "cancel" });
-        reject(createAbortError());
-      };
-      options.signal?.addEventListener("abort", abortListener, { once: true });
-
-      parentPort.postMessage({
-        type: "start",
-        blob,
-        mimeType,
-        options: {
-          model: options.model,
-          quantization: options.quantization,
-          language: options.language,
+      frame.addEventListener(
+        "load",
+        () => {
+          if (signal?.aborted) return;
+          try {
+            frame.contentWindow?.postMessage(transcriptionFrameHandshake, {
+              targetOrigin: window.location.origin,
+              transfer: [framePort],
+            });
+          } catch {
+            reject(startupError());
+          }
         },
-      });
+        { once: true },
+      );
+      frame.addEventListener("error", frameFailed, { once: true });
+      signal?.addEventListener("abort", abort, { once: true });
+      document.body.append(frame);
     });
   } finally {
-    if (abortListener) {
-      options.signal?.removeEventListener("abort", abortListener);
-    }
-    parentPort.close();
+    clearTimeout(timer);
+    if (abort) signal?.removeEventListener("abort", abort);
+    if (started && signal?.aborted) port.postMessage({ type: "cancel" });
+    port.close();
+    framePort.close();
     frame.remove();
   }
 }

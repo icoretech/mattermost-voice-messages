@@ -1,6 +1,8 @@
 import { BrowserWhisper } from "browser-whisper";
 import { clientTranscriptionModels } from "../plugin/manifest";
 import { transcribeVoiceMessageBlob } from "./client_transcription";
+import { TranscriptionFrameUnavailableError } from "./transcription_frame";
+import { transcribeVoiceMessageBlobDirect } from "./transcription_runtime";
 
 const cancel = vi.fn();
 const dispose = vi.fn();
@@ -23,7 +25,8 @@ vi.mock("browser-whisper", async (importOriginal) => ({
   }),
 }));
 
-vi.mock("./transcription_frame", () => ({
+vi.mock("./transcription_frame", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./transcription_frame")>()),
   transcribeVoiceMessageBlobInFrame: transcribeInFrame,
 }));
 
@@ -36,7 +39,9 @@ describe("client transcription", () => {
     transcribePCM
       .mockReset()
       .mockReturnValue({ collect: async () => [], cancel });
-    transcribeInFrame.mockReset();
+    transcribeInFrame
+      .mockReset()
+      .mockRejectedValue(new TranscriptionFrameUnavailableError());
     vi.stubGlobal(
       "AudioContext",
       class {
@@ -51,10 +56,7 @@ describe("client transcription", () => {
     vi.spyOn(Blob.prototype, "arrayBuffer").mockResolvedValue(
       new ArrayBuffer(0),
     );
-    Object.defineProperty(globalThis, "crossOriginIsolated", {
-      configurable: true,
-      value: true,
-    });
+    vi.stubGlobal("crossOriginIsolated", true);
   });
 
   afterEach(() => {
@@ -63,10 +65,7 @@ describe("client transcription", () => {
   });
 
   it("returns normalized text from segments with cross-origin isolation", async () => {
-    Object.defineProperty(globalThis, "crossOriginIsolated", {
-      configurable: true,
-      value: true,
-    });
+    vi.stubGlobal("crossOriginIsolated", true);
     transcribe.mockImplementation((_file: File, options) => {
       options.onSegment({ text: "hello" });
       options.onSegment({ text: " world" });
@@ -89,30 +88,43 @@ describe("client transcription", () => {
     expect(dispose).toHaveBeenCalledTimes(1);
   });
 
-  it("uses the CSP-compatible frame without cross-origin isolation (#77)", async () => {
-    Object.defineProperty(globalThis, "crossOriginIsolated", {
-      configurable: true,
-      value: false,
-    });
-    transcribeInFrame.mockImplementation(
-      async (_blob: Blob, _mimeType: string, options) => {
-        options.onText?.("hello world");
-        return "hello world";
-      },
-    );
-    const onText = vi.fn();
+  it.each([true, false])(
+    "uses the CSP-compatible frame when crossOriginIsolated=%s",
+    async (isolated) => {
+      vi.stubGlobal("crossOriginIsolated", isolated);
+      transcribeInFrame.mockImplementation(
+        async (_blob: Blob, _mimeType: string, options) => {
+          options.onText?.("hello world");
+          return "hello world";
+        },
+      );
+      const onText = vi.fn();
 
+      await expect(
+        transcribeVoiceMessageBlob(new Blob(["audio"]), "audio/webm", {
+          model: "whisper-tiny",
+          quantization: "hybrid",
+          language: "",
+          onText,
+        }),
+      ).resolves.toBe("hello world");
+      expect(transcribeInFrame).toHaveBeenCalledOnce();
+      expect(BrowserWhisper).not.toHaveBeenCalled();
+      expect(onText).toHaveBeenLastCalledWith("hello world");
+    },
+  );
+
+  it("does not rerun inference after a frame backend error on an isolated page", async () => {
+    const failure = new Error("Model unavailable");
+    transcribeInFrame.mockRejectedValue(failure);
     await expect(
-      transcribeVoiceMessageBlob(new Blob(["audio"]), "audio/webm", {
+      transcribeVoiceMessageBlob(new Blob(), "audio/wav", {
         model: "whisper-tiny",
         quantization: "hybrid",
         language: "",
-        onText,
       }),
-    ).resolves.toBe("hello world");
-    expect(transcribeInFrame).toHaveBeenCalledOnce();
+    ).rejects.toBe(failure);
     expect(BrowserWhisper).not.toHaveBeenCalled();
-    expect(onText).toHaveBeenLastCalledWith("hello world");
   });
 
   it.each(clientTranscriptionModels)(
@@ -181,6 +193,18 @@ describe("client transcription", () => {
     expect(dispose).toHaveBeenCalledExactlyOnceWith();
   });
 
+  it("does not start inference if cancellation occurs while loading the runtime", async () => {
+    const controller = new AbortController();
+    const run = transcribeVoiceMessageBlobDirect(new Blob(), "audio/wav", {
+      model: "whisper-tiny",
+      quantization: "hybrid",
+      language: "",
+      signal: controller.signal,
+    });
+    controller.abort();
+    await expect(run).rejects.toMatchObject({ name: "AbortError" });
+    expect(BrowserWhisper).not.toHaveBeenCalled();
+  });
   it("cancels stream and disposes on abort", async () => {
     const abortController = new AbortController();
     transcribe.mockReturnValue({
@@ -198,6 +222,7 @@ describe("client transcription", () => {
         signal: abortController.signal,
       },
     );
+    await vi.waitFor(() => expect(transcribe).toHaveBeenCalledOnce());
     abortController.abort();
 
     await expect(promise).rejects.toMatchObject({ name: "AbortError" });

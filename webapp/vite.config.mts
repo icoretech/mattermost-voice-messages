@@ -9,6 +9,7 @@ const configDir = dirname(fileURLToPath(import.meta.url));
 const pluginId = pluginManifest.id;
 
 export default defineConfig({
+  publicDir: false,
   plugins: [
     react({
       jsxRuntime: "classic",

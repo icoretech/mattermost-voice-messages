@@ -3,8 +3,10 @@
   "private": true,
   "scripts": {
     "build": "vite build && npm run build:frame",
-    "build:frame": "vite build --config vite.frame.config.mts && node scripts/write-transcription-frame-html.mjs",
-    "build:watch": "vite build --watch",
+    "build:frame": "vite build --config vite.frame.config.mts",
+    "build:watch": "node scripts/watch-webapp.mjs",
+    "debug": "vite build --sourcemap --minify=false && npm run build:frame -- --sourcemap --minify=false",
+    "debug:watch": "node scripts/watch-webapp.mjs --debug-build",
     "lint": "biome check --write --assist-enabled=true . && tsc --noEmit && npm run react-doctor",
     "biome:ci": "biome ci .",
     "typecheck": "tsc --noEmit",

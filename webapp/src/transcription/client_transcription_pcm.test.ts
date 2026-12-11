@@ -1,4 +1,4 @@
-import { transcribeVoiceMessageBlob } from "./client_transcription";
+import { transcribeVoiceMessageBlobDirect } from "./transcription_runtime";
 
 const { transcribe, transcribePCM, dispose, cancel, decode, close } =
   vi.hoisted(() => ({
@@ -23,7 +23,7 @@ const options = {
   language: "",
 } as const;
 const run = (overrides = {}) =>
-  transcribeVoiceMessageBlob(new Blob(["audio"]), "audio/webm", {
+  transcribeVoiceMessageBlobDirect(new Blob(["audio"]), "audio/webm", {
     ...options,
     ...overrides,
   });
@@ -40,7 +40,6 @@ describe("Parakeet PCM recordings", () => {
     vi.clearAllMocks();
     close.mockResolvedValue(undefined);
     transcribe.mockReturnValue({ collect: async () => [], cancel });
-    vi.stubGlobal("crossOriginIsolated", true);
     vi.stubGlobal(
       "AudioContext",
       class {

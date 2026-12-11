@@ -172,38 +172,35 @@ Cross-Origin-Opener-Policy: same-origin
 Cross-Origin-Embedder-Policy: require-corp
 ```
 
-It also relaxes the local preview Content Security Policy enough for
-browser-whisper workers, WASM backend modules, and Parakeet TDT runtime imports
-from jsDelivr:
-
-```text
-worker-src 'self' blob:
-child-src 'self' blob:
-script-src 'self' 'wasm-unsafe-eval' blob: https://cdn.jsdelivr.net
-script-src-elem 'self' 'wasm-unsafe-eval' blob: https://cdn.jsdelivr.net
-```
-
 The Mattermost container is only exposed inside the Compose network. Change
 the public preview port with `MATTERMOST_DEV_PORT`, and change the Site URL
 with `MATTERMOST_DEV_SITE_URL` if you bind the proxy to another hostname.
 
-For a hosted server, check both the HTTP CSP header and Mattermost's HTML CSP
-meta tag before enabling client transcription: either can block workers or WASM.
-Scope any CSP rewrite to the application HTML and preserve the existing
-policies on attachments and API responses. Cross-origin isolation is optional
-for compatible Whisper-family models, but it enables threaded WASM when that
-path is selected and can improve performance on longer recordings.
+The recorder runs transcription in a same-origin plugin frame on isolated and
+non-isolated pages. Keep the parent page's normal CSP and allow same-origin
+frames. The frame's HTML policy permits the workers, WASM and model downloads.
+If a proxy adds an HTTP CSP to HTML, scope the worker/WASM permissions to
+`/static/plugins/ch.icorete.mattermost-voice-messages/transcription-frame.html`:
+a stricter response header on this path is enforced alongside the frame's meta
+policy. For isolated pages, serve the frame with a compatible COEP header too.
+If an isolated site forbids frames but already permits direct workers and WASM,
+the recorder can still use that direct path when the frame cannot start.
 
-For non-isolated transcription, the plugin runs browser-whisper inside a
-same-origin frame with its own worker and WASM policy. The parent page does not
-need to allow `blob:` workers globally, but its CSP must allow same-origin child
-frames. Audio and transcripts remain in the browser; the frame communicates
-with the parent through a validated `MessagePort`.
 With `Cross-Origin-Embedder-Policy: require-corp`, enable Mattermost's local
 image proxy to keep public external images available, and test any integrations
 that depend on authenticated external images or popup windows. Confirm
 that a short spoken recording transcribes successfully in the selected browser;
 upload and playback checks alone do not verify model inference.
+
+To test transcription in Chrome, run `make dist` first and supply a short spoken
+English WAV and an expected phrase:
+
+```bash
+CHROME_BIN=chromium node webapp/scripts/smoke-transcription.mjs sample.wav "morning train"
+```
+
+The test downloads the model on first use and checks both isolated and
+non-isolated pages with the standard restrictive parent CSP.
 
 Deploy to a running local or remote Mattermost server with:
 

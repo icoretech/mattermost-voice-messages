@@ -4,7 +4,7 @@ import {
   type TranscriptionFrameRequest,
   type TranscriptionFrameResponse,
 } from "./frame_protocol";
-import { transcribeInFrame } from "./frame_transcription";
+import { transcribeVoiceMessageBlobDirect } from "./transcription_runtime";
 
 function connect(event: MessageEvent<unknown>): void {
   if (
@@ -36,12 +36,16 @@ function connect(event: MessageEvent<unknown>): void {
     request: Extract<TranscriptionFrameRequest, { type: "start" }>,
   ) => {
     try {
-      const text = await transcribeInFrame(request.blob, request.mimeType, {
-        ...request.options,
-        signal: controller.signal,
-        onProgress: (progress) => send({ type: "progress", progress }),
-        onText: (text) => send({ type: "text", text }),
-      });
+      const text = await transcribeVoiceMessageBlobDirect(
+        request.blob,
+        request.mimeType,
+        {
+          ...request.options,
+          signal: controller.signal,
+          onProgress: (progress) => send({ type: "progress", progress }),
+          onText: (text) => send({ type: "text", text }),
+        },
+      );
       send({ type: "result", text });
     } catch (error) {
       send({

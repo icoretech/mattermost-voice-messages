@@ -6,7 +6,9 @@ import {
 const { transcribeInFrame } = vi.hoisted(() => ({
   transcribeInFrame: vi.fn(),
 }));
-vi.mock("./frame_transcription", () => ({ transcribeInFrame }));
+vi.mock("./transcription_runtime", () => ({
+  transcribeVoiceMessageBlobDirect: transcribeInFrame,
+}));
 
 function nextMessage(port: MessagePort): Promise<unknown> {
   return new Promise((resolve) => {

@@ -1,21 +1,7 @@
 import type {
-  ClientTranscriptionModel,
-  ClientTranscriptionQuantization,
-} from "../plugin/manifest";
-
-export type LocalTranscriptionProgress = {
-  stage: "loading" | "decoding" | "transcribing" | "done";
-  progress: number;
-};
-
-export type LocalTranscriptionOptions = {
-  model: ClientTranscriptionModel;
-  quantization: ClientTranscriptionQuantization;
-  language: string;
-  signal?: AbortSignal;
-  onProgress?: (progress: LocalTranscriptionProgress) => void;
-  onText?: (text: string) => void;
-};
+  LocalTranscriptionOptions,
+  LocalTranscriptionProgress,
+} from "./frame_protocol";
 
 type TranscriptSegmentLike = {
   text?: unknown;
@@ -45,6 +31,7 @@ export async function transcribeVoiceMessageBlobDirect(
   }
 
   const { BrowserWhisper, MODELS } = await import("browser-whisper");
+  if (options.signal?.aborted) throw createAbortError();
   const whisper = new BrowserWhisper({
     model: options.model,
     quantization: options.quantization,
@@ -79,6 +66,11 @@ export async function transcribeVoiceMessageBlobDirect(
     options.onText?.(normalizeTranscriptText(segmentTexts.join(" ")));
   };
 
+  // browser-whisper can wait forever for a worker's ready message if a CSP
+  // blocks worker creation asynchronously. Surface that actual browser failure.
+  let onPolicyViolation:
+    | ((event: SecurityPolicyViolationEvent) => void)
+    | undefined;
   let abortListener: (() => void) | undefined;
   const abortPromise = new Promise<never>((_, reject) => {
     abortListener = () => {
@@ -86,6 +78,21 @@ export async function transcribeVoiceMessageBlobDirect(
       reject(createAbortError());
     };
 
+    onPolicyViolation = (event) => {
+      if (
+        event.disposition !== "enforce" ||
+        event.effectiveDirective !== "worker-src" ||
+        !/^(?:blob|data)(?::|$)/.test(event.blockedURI)
+      )
+        return;
+      stream?.cancel();
+      reject(
+        new Error(
+          "The browser blocked a local transcription worker. Check the worker policy on the transcription runtime response.",
+        ),
+      );
+    };
+    document.addEventListener("securitypolicyviolation", onPolicyViolation);
     options.signal?.addEventListener("abort", abortListener, { once: true });
   });
 
@@ -173,6 +180,11 @@ export async function transcribeVoiceMessageBlobDirect(
     return normalizeTranscriptText(segmentTexts.join(" "));
   } finally {
     active = false;
+    if (onPolicyViolation)
+      document.removeEventListener(
+        "securitypolicyviolation",
+        onPolicyViolation,
+      );
     if (abortListener) {
       options.signal?.removeEventListener("abort", abortListener);
     }

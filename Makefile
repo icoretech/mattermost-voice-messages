@@ -297,7 +297,7 @@ deploy: dist
 
 ## Builds and installs the plugin to a server, updating the webapp automatically when changed.
 .PHONY: watch
-watch: apply server bundle
+watch: apply server webapp/node_modules
 ifeq ($(MM_DEBUG),)
 	cd webapp && $(NPM) run build:watch
 else
