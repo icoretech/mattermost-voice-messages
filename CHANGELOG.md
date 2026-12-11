@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.4.0](https://github.com/icoretech/mattermost-voice-messages/compare/v0.3.10...v0.4.0) (2026-12-11)
+
+
+### Bug Fixes
+
+* **build:** escape literal manifest values for JavaScript templates ([c5ddf43](https://github.com/icoretech/mattermost-voice-messages/commit/c5ddf4300ee0cfe2e465aacd3c45d65e75df9957))
+* **build:** preserve literal manifest text and stop on compiler failure ([cf72fc1](https://github.com/icoretech/mattermost-voice-messages/commit/cf72fc1239253d615524ee21a3b6c21f3df8b900))
+* **config:** load canonical recorder settings before activation ([d369b99](https://github.com/icoretech/mattermost-voice-messages/commit/d369b999053e0835229237f38975dd1c1efa23d5))
+* **pluginctl:** retain per-node log cursors across pages ([f537fb3](https://github.com/icoretech/mattermost-voice-messages/commit/f537fb31bfa3c7552ee63828b32bfa32e8d6fc30))
+* **pluginctl:** verify activation on the requested deployment target ([7525fba](https://github.com/icoretech/mattermost-voice-messages/commit/7525fba188187f3466a288512e15206a4136dbb2))
+* preserve voice recording, playback and native attachment previews ([c8b54fb](https://github.com/icoretech/mattermost-voice-messages/commit/c8b54fbb150644898b87bc991c7fd31f192a6bd4))
+* report failed preview provisioning and close bootstrap sessions ([d093237](https://github.com/icoretech/mattermost-voice-messages/commit/d0932372387ad71bd39fa73a98a8109a3b00c28b))
+* **transcription:** run isolated and non-isolated inference in the plugin frame ([fcf9aa9](https://github.com/icoretech/mattermost-voice-messages/commit/fcf9aa92cd877bd9d18bb2abd3296e8566620f3b))
+* **upload:** enforce Mattermost attachment and conversation permissions ([d2b9689](https://github.com/icoretech/mattermost-voice-messages/commit/d2b96894dfda38365410fc4d149a1baf478b1183))
+
+
+### Dependencies
+
+* refresh the audio runtime lockfile and install permissions ([5bba919](https://github.com/icoretech/mattermost-voice-messages/commit/5bba919851208a2c92d9bc0f5af30578a7d1783f))
+* update dependency @types/node to v26.6.12 ([#102](https://github.com/icoretech/mattermost-voice-messages/issues/102)) ([634fd7e](https://github.com/icoretech/mattermost-voice-messages/commit/634fd7e43d2d7ef621a1b69458d29c8ab554cd97))
+* update dependency jsdom to v31.2.0 ([#103](https://github.com/icoretech/mattermost-voice-messages/issues/103)) ([866d68c](https://github.com/icoretech/mattermost-voice-messages/commit/866d68cada59bb83d0baf6d2d0e700c9d196157d))
+* update dependency node to v26.15.0 ([#101](https://github.com/icoretech/mattermost-voice-messages/issues/101)) ([228aabd](https://github.com/icoretech/mattermost-voice-messages/commit/228aabd72d39c909ed8fca8b55740348b3f2fbf2))
+* update dependency sass-embedded to v1.109.0 ([#99](https://github.com/icoretech/mattermost-voice-messages/issues/99)) ([068ed3f](https://github.com/icoretech/mattermost-voice-messages/commit/068ed3f9b6930c9407b25cae280df801044fef19))
+* update go module directive to v1.27.5 ([#98](https://github.com/icoretech/mattermost-voice-messages/issues/98)) ([d74fcd1](https://github.com/icoretech/mattermost-voice-messages/commit/d74fcd1c12fa175ae4aa9c56a0800067c84e9214))
+* update gRPC and Go support libraries ([01099ef](https://github.com/icoretech/mattermost-voice-messages/commit/01099efae90f3ab55a7c247fdbab1f5cbefabbcd))
+
+
+### Miscellaneous Chores
+
+* release Voice Messages 0.4.0 ([9ee379e](https://github.com/icoretech/mattermost-voice-messages/commit/9ee379e52e468de9e38c01f7fb85adfbacf7ee0f))
+
 ## [0.3.10](https://github.com/icoretech/mattermost-voice-messages/compare/v0.3.9...v0.3.10) (2026-12-08)
 
 
