@@ -44,7 +44,7 @@ import type { ASRModel, TranscribeOptions } from "browser-whisper";
 const manifestVersion = %q; // x-release-please-version
 
 const manifest = JSON.parse(
-  String.raw` + "`" + `
+  ` + "`" + `
 %s
 ` + "`" + `,
 );
@@ -215,8 +215,8 @@ func applyManifest(manifest *model.Manifest) error {
 		if err != nil {
 			return err
 		}
-		// Preserve JSON escapes in the raw template and encode both JS delimiters.
-		manifestStr := strings.NewReplacer("`", `\u0060`, "${", `\u0024{`).Replace(string(manifestBytes))
+		// A cooked JS template consumes one escape layer before JSON.parse.
+		manifestStr := strings.NewReplacer(`\`, `\\`, "`", "\\`", "${", `\${`).Replace(string(manifestBytes))
 
 		modelOptions, err := clientTranscriptionSettingOptions(manifest, "ClientTranscriptionModel")
 		if err != nil {

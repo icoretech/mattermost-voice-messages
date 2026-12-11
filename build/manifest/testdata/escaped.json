@@ -1,0 +1,38 @@
+{
+  "id": "example.fixture",
+  "name": "Example",
+  "version": "1.2.3",
+  "description": "Use `value`, ${1+2}, and __RELEASE_PLEASE_VERSION__ literally; a \"quoted\" path C:\\example.\nNext line.",
+  "server": {
+    "executable": "server/bin"
+  },
+  "webapp": {
+    "bundle_path": "webapp/main.js"
+  },
+  "settings_schema": {
+    "settings": [
+      {
+        "key": "ClientTranscriptionModel",
+        "type": "dropdown",
+        "display_name": "ClientTranscriptionModel",
+        "options": [
+          {
+            "display_name": "whisper-tiny",
+            "value": "whisper-tiny"
+          }
+        ]
+      },
+      {
+        "key": "ClientTranscriptionQuantization",
+        "type": "dropdown",
+        "display_name": "ClientTranscriptionQuantization",
+        "options": [
+          {
+            "display_name": "hybrid",
+            "value": "hybrid"
+          }
+        ]
+      }
+    ]
+  }
+}
