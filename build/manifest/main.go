@@ -17,7 +17,6 @@ package main
 
 import (
 	"encoding/json"
-	"strings"
 
 	"github.com/mattermost/mattermost/server/public/model"
 )
@@ -26,12 +25,15 @@ var manifest *model.Manifest
 
 const manifestVersion = %q // x-release-please-version
 
-var manifestStr = strings.Replace(` + "`" + `
+const manifestJSON = ` + "`" + `
 %s
-` + "`" + `, "__RELEASE_PLEASE_VERSION__", manifestVersion, 1)
+` + "`" + `
 
 func init() {
-	_ = json.NewDecoder(strings.NewReader(manifestStr)).Decode(&manifest)
+	if err := json.Unmarshal([]byte(manifestJSON), &manifest); err != nil {
+		panic(err)
+	}
+	manifest.Version = manifestVersion
 }
 `
 
@@ -42,10 +44,11 @@ import type { ASRModel, TranscribeOptions } from "browser-whisper";
 const manifestVersion = %q; // x-release-please-version
 
 const manifest = JSON.parse(
-  ` + "`" + `
+  String.raw` + "`" + `
 %s
-` + "`" + `.replace("__RELEASE_PLEASE_VERSION__", manifestVersion),
+` + "`" + `,
 );
+manifest.version = manifestVersion;
 
 export const clientTranscriptionModels = %s as const satisfies readonly ASRModel[];
 export type ClientTranscriptionModel =
@@ -183,16 +186,16 @@ func dumpPluginVersion(manifest *model.Manifest) {
 
 // applyManifest propagates the plugin_id into the server and webapp folders, as necessary
 func applyManifest(manifest *model.Manifest) error {
-	manifestWithPlaceholder := *manifest
-	manifestWithPlaceholder.Version = "__RELEASE_PLEASE_VERSION__"
+	manifestWithoutVersion := *manifest
+	manifestWithoutVersion.Version = ""
 
 	if manifest.HasServer() {
 		// generate JSON representation of Manifest.
-		manifestBytes, err := json.MarshalIndent(&manifestWithPlaceholder, "", "  ")
+		manifestBytes, err := json.MarshalIndent(&manifestWithoutVersion, "", "  ")
 		if err != nil {
 			return err
 		}
-		manifestStr := string(manifestBytes)
+		manifestStr := strings.ReplaceAll(string(manifestBytes), "`", `\u0060`)
 
 		// write generated code to file by using Go file template.
 		if err := os.WriteFile(
@@ -208,14 +211,12 @@ func applyManifest(manifest *model.Manifest) error {
 		// generate JSON representation of Manifest.
 		// JSON is very similar and compatible with JS's object literals. so, what we do here
 		// is actually JS code generation.
-		manifestBytes, err := json.MarshalIndent(&manifestWithPlaceholder, "", "    ")
+		manifestBytes, err := json.MarshalIndent(&manifestWithoutVersion, "", "    ")
 		if err != nil {
 			return err
 		}
-		manifestStr := string(manifestBytes)
-
-		// Escape newlines
-		manifestStr = strings.ReplaceAll(manifestStr, `\n`, `\\n`)
+		// Preserve JSON escapes in the raw template and encode both JS delimiters.
+		manifestStr := strings.NewReplacer("`", `\u0060`, "${", `\u0024{`).Replace(string(manifestBytes))
 
 		modelOptions, err := clientTranscriptionSettingOptions(manifest, "ClientTranscriptionModel")
 		if err != nil {
