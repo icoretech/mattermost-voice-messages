@@ -251,6 +251,9 @@ checking, and React Doctor.
 Releases are managed with release-please. The release workflow builds the
 Mattermost plugin bundle, signs it with the configured organization GPG secret,
 and uploads both the bundle and detached signature to the GitHub release.
+To replace missing assets, run **Release** on `main` and supply the existing
+release tag. The workflow verifies the bundle version and its signature using
+the public key from the publication revision before uploading.
 
 ## Security
 

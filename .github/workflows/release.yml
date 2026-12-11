@@ -6,36 +6,48 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: Release tag to build and upload assets for
+        description: Existing release tag to rebuild
         required: true
         type: string
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
   release-please:
+    if: github.event_name == 'push'
+    permissions:
+      contents: write
+      pull-requests: write
     runs-on: ubuntu-26.04
-    if: ${{ github.event_name == 'push' }}
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
-      - uses: googleapis/release-please-action@v5
+      - uses: googleapis/release-please-action@v5.0.2
         id: release
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
-  build-and-upload:
+  build:
     runs-on: ubuntu-26.04
     needs: release-please
-    if: ${{ always() && ((github.event_name == 'push' && needs.release-please.outputs.release_created == 'true') || github.event_name == 'workflow_dispatch') }}
+    if: ${{ !cancelled() && (needs.release-please.outputs.release_created == 'true' || github.event_name == 'workflow_dispatch') }}
+    env:
+      RELEASE_TAG: ${{ inputs.tag_name || needs.release-please.outputs.tag_name }}
     steps:
+      - name: Require an existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName | grep -Fx -- "$RELEASE_TAG"
+
       - uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag_name || github.sha }}
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          persist-credentials: false
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
@@ -50,36 +62,51 @@ jobs:
         run: |
           gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/assets/signing-key.asc?ref=$GITHUB_SHA" > assets/signing-key.asc
 
-      - name: Import GPG key
-        env:
-          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
-        run: printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --import
-
-      - name: Verify signing key
-        run: |
-          SIGNING_KEY_FINGERPRINT=$(gpg --show-keys --with-colons assets/signing-key.asc | awk -F: '$1 == "fpr" {print $10; exit}')
-          test -n "$SIGNING_KEY_FINGERPRINT"
-          gpg --batch --list-secret-keys "$SIGNING_KEY_FINGERPRINT" > /dev/null
-          echo "SIGNING_KEY_FINGERPRINT=$SIGNING_KEY_FINGERPRINT" >> "$GITHUB_ENV"
-
       - run: cd webapp && npm ci
       - run: make dist
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: unsigned-plugin
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 1
 
-      - name: Sign plugin bundle
-        env:
-          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
-        run: |
-          for f in dist/*.tar.gz; do
-            gpg --batch --yes \
-                --pinentry-mode loopback \
-                --local-user "$SIGNING_KEY_FINGERPRINT" \
-                --passphrase "$GPG_PASSPHRASE" \
-                --personal-digest-preferences SHA256 \
-                --detach-sign "$f"
-          done
-
-      - name: Upload release artifacts
+  publish:
+    needs: [build, release-please]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ inputs.tag_name || needs.release-please.outputs.tag_name }}
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: unsigned-plugin
+          path: dist
+      - name: Sign and verify bundle
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag_name || needs.release-please.outputs.tag_name }}
-        run: gh release upload --clobber "$RELEASE_TAG" dist/*.tar.gz dist/*.tar.gz.sig
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/assets/signing-key.asc?ref=$GITHUB_SHA" > publication-key.asc
+          export GNUPGHOME
+          GNUPGHOME=$(mktemp -d)
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          gpg --batch --dearmor --output "$GNUPGHOME/publication.gpg" publication-key.asc
+          signer=$(gpg --batch --show-keys --with-colons publication-key.asc | awk -F: '$1 == "fpr" && !seen++ { print $10 }')
+          test -n "$signer"
+          printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --import
+          bundle="dist/ch.icorete.mattermost-voice-messages-${RELEASE_TAG#v}.tar.gz"
+          tar -xOf "$bundle" ch.icorete.mattermost-voice-messages/assets/signing-key.asc | cmp - publication-key.asc
+          tar -xOf "$bundle" ch.icorete.mattermost-voice-messages/plugin.json | jq -e --arg version "${RELEASE_TAG#v}" '.version == $version'
+          printf '%s' "$GPG_PASSPHRASE" | gpg --batch --pinentry-mode loopback --passphrase-fd 0 --local-user "$signer" --digest-algo SHA256 --detach-sign "$bundle"
+          gpgv --keyring "$GNUPGHOME/publication.gpg" "$bundle.sig" "$bundle"
+
+      - name: Upload signed bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bundle="dist/ch.icorete.mattermost-voice-messages-${RELEASE_TAG#v}.tar.gz"
+          gh release upload --repo "$GITHUB_REPOSITORY" --clobber "$RELEASE_TAG" "$bundle" "$bundle.sig"
