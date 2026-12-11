@@ -6,8 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
-	"slices"
 	"strings"
 	"time"
 
@@ -48,62 +48,100 @@ func watchLogs(ctx context.Context, client *model.Client4, pluginID string) erro
 		return err
 	}
 
-	now := time.Now()
-	var oldestEntry string
-
-	ticker := time.NewTicker(1 * time.Second)
+	since := time.Now()
+	// The API returns the newest page first, ordered oldest to newest inside
+	// each page. Fetch until the previous poll's raw boundary before filtering.
+	cursor := make(map[string]string)
+	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
-			var page int
-			for {
-				logs, err := fetchLogs(ctx, client, page, logsPerPage, pluginID, now)
-				if err != nil {
-					return fmt.Errorf("failed to fetch log entries: %w", err)
+			lines, err := pollLogPages(ctx, client, cursor, since)
+			if err != nil {
+				if ctx.Err() != nil {
+					return nil
 				}
-
-				var allNew bool
-				logs, oldestEntry, allNew = checkOldestEntry(logs, oldestEntry)
-
-				err = printLogEntries(logs)
-				if err != nil {
-					return fmt.Errorf("failed to print logs entries: %w", err)
-				}
-
-				if !allNew {
-					// No more logs to fetch
-					break
-				}
-				page++
+				return err
+			}
+			entries, err := filterLogEntries(lines, pluginID, since)
+			if err != nil {
+				return err
+			}
+			if err := printLogEntries(entries); err != nil {
+				return err
 			}
 		}
 	}
 }
 
-// checkOldestEntry check a if logs contains new log entries.
-// It returns the filtered slice of log entries, the new oldest entry and whether or not all entries were new.
-func checkOldestEntry(logs []string, oldest string) ([]string, string, bool) {
-	if len(logs) == 0 {
-		return nil, oldest, false
+// Server cluster output from GET /logs includes a framing banner and a raw
+// hostname. Keep genuine malformed log lines visible as errors.
+func splitLogNodes(lines []string) map[string][]string {
+	const divider = "-----------------------------------------------------------------------------------------------------------"
+	groups := make(map[string][]string)
+	node := ""
+	for i := 0; i < len(lines); i++ {
+		if i+4 < len(lines) && lines[i] == divider && lines[i+1] == divider &&
+			lines[i+3] == divider && lines[i+4] == divider {
+			node = lines[i+2]
+			i += 4
+			continue
+		}
+		if line := strings.TrimSpace(lines[i]); line != "" {
+			groups[node] = append(groups[node], line)
+		}
 	}
+	return groups
+}
 
-	newOldestEntry := logs[(len(logs) - 1)]
-
-	i := slices.Index(logs, oldest)
-	switch i {
-	case -1:
-		// Every log entry is new
-		return logs, newOldestEntry, true
-	case len(logs) - 1:
-		// No new log entries
-		return nil, oldest, false
-	default:
-		// Filter out oldest log entry
-		return logs[i+1:], newOldestEntry, false
+func pollLogPages(ctx context.Context, client *model.Client4, cursor map[string]string, since time.Time) ([]string, error) {
+	var result []string
+	newest := make(map[string]string)
+	done := make(map[string]bool)
+	for page := 0; ; page++ {
+		raw, _, err := client.GetLogs(ctx, page, logsPerPage)
+		if err != nil {
+			return nil, fmt.Errorf("fetching log page %d: %w", page, err)
+		}
+		more := false
+		var pageLines []string
+		for node, lines := range splitLogNodes(raw) {
+			if done[node] || len(lines) == 0 {
+				continue
+			}
+			if page == 0 {
+				newest[node] = lines[len(lines)-1]
+			}
+			// Search from the newest end so an unchanged last entry repeated
+			// verbatim earlier in the file isn't emitted again on every poll.
+			start := len(lines)
+			for start > 0 && lines[start-1] != cursor[node] {
+				start--
+			}
+			pageLines = append(pageLines, lines[start:]...)
+			done[node] = start > 0 || len(lines) < logsPerPage
+			if !done[node] {
+				// Stop the initial or post-rotation scan at the watch start time.
+				var oldest struct {
+					Timestamp string `json:"timestamp"`
+				}
+				if json.Unmarshal([]byte(lines[0]), &oldest) == nil {
+					at, err := time.Parse(timeStampFormat, oldest.Timestamp)
+					done[node] = err == nil && at.Before(since)
+				}
+			}
+			more = more || !done[node]
+		}
+		result = append(pageLines, result...)
+		if !more {
+			break
+		}
 	}
+	maps.Copy(cursor, newest)
+	return result, nil
 }
 
 // fetchLogs fetches log entries from Mattermost
@@ -114,7 +152,11 @@ func fetchLogs(ctx context.Context, client *model.Client4, page, perPage int, pl
 		return nil, fmt.Errorf("failed to get logs from Mattermost: %w", err)
 	}
 
-	logs, err = filterLogEntries(logs, pluginID, since)
+	var entries []string
+	for _, group := range splitLogNodes(logs) {
+		entries = append(entries, group...)
+	}
+	logs, err = filterLogEntries(entries, pluginID, since)
 	if err != nil {
 		return nil, fmt.Errorf("failed to filter log entries: %w", err)
 	}

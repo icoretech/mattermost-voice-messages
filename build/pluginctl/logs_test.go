@@ -1,98 +1,55 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+
+	"github.com/mattermost/mattermost/server/public/model"
+	"github.com/stretchr/testify/require"
 	"testing"
 	"time"
 )
 
-func TestCheckOldestEntry(t *testing.T) {
-	for name, tc := range map[string]struct {
-		logs           []string
-		oldest         string
-		expectedLogs   []string
-		expectedOldest string
-		expectedAllNew bool
-	}{
-		"nil logs": {
-			logs:           nil,
-			oldest:         "oldest",
-			expectedLogs:   nil,
-			expectedOldest: "oldest",
-			expectedAllNew: false,
-		},
-		"empty logs": {
-			logs:           []string{},
-			oldest:         "oldest",
-			expectedLogs:   nil,
-			expectedOldest: "oldest",
-			expectedAllNew: false,
-		},
-		"no new entries, one old entry": {
-			logs:           []string{"old"},
-			oldest:         "old",
-			expectedLogs:   nil,
-			expectedOldest: "old",
-			expectedAllNew: false,
-		},
-		"no new entries, multiple old entries": {
-			logs:           []string{"old1", "old2", "old3"},
-			oldest:         "old3",
-			expectedLogs:   nil,
-			expectedOldest: "old3",
-			expectedAllNew: false,
-		},
-		"one new entry, no old entry": {
-			logs:           []string{"new"},
-			oldest:         "old",
-			expectedLogs:   []string{"new"},
-			expectedOldest: "new",
-			expectedAllNew: true,
-		},
-		"multiple new entries, no old entry": {
-			logs:           []string{"new1", "new2", "new3"},
-			oldest:         "old",
-			expectedLogs:   []string{"new1", "new2", "new3"},
-			expectedOldest: "new3",
-			expectedAllNew: true,
-		},
-		"one new entry, one old entry": {
-			logs:           []string{"old", "new"},
-			oldest:         "old",
-			expectedLogs:   []string{"new"},
-			expectedOldest: "new",
-			expectedAllNew: false,
-		},
-		"one new entry, multiple old entries": {
-			logs:           []string{"old1", "old2", "old3", "new"},
-			oldest:         "old3",
-			expectedLogs:   []string{"new"},
-			expectedOldest: "new",
-			expectedAllNew: false,
-		},
-		"multiple new entries, multiple old entries": {
-			logs:           []string{"old1", "old2", "old3", "new1", "new2", "new3"},
-			oldest:         "old3",
-			expectedLogs:   []string{"new1", "new2", "new3"},
-			expectedOldest: "new3",
-			expectedAllNew: false,
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			logs, oldest, allNew := checkOldestEntry(tc.logs, tc.oldest)
-
-			if allNew != tc.expectedAllNew {
-				t.Logf("expected allNew: %v, got %v", tc.expectedAllNew, allNew)
-				t.Fail()
-			}
-			if oldest != tc.expectedOldest {
-				t.Logf("expected oldest: %v, got %v", tc.expectedOldest, oldest)
-				t.Fail()
-			}
-
-			compareSlice(t, tc.expectedLogs, logs)
-		})
+func TestPollLogPagesKeepsOlderPluginLinesAndAdvancesEachNode(t *testing.T) {
+	// Mattermost returns newest page first, ordered chronologically per server.
+	const stamp = "2026-01-01 10:00:00.000 Z"
+	const marker = `{"plugin_id":"example.test","timestamp":"` + stamp + `","msg":"seen"}`
+	const wanted = `{"plugin_id":"example.test","timestamp":"` + stamp + `","msg":"new"}`
+	const otherNode = `{"plugin_id":"example.test","timestamp":"` + stamp + `","msg":"second server"}`
+	const divider = "-----------------------------------------------------------------------------------------------------------"
+	hdr := func(node string) []string { return []string{divider, divider, node, divider, divider} }
+	var pages [][]string
+	first := hdr("one")
+	for i := range logsPerPage {
+		first = append(first, fmt.Sprintf(`{"timestamp":"%s","msg":"unrelated %d"}`, stamp, i))
 	}
+	first = append(first, hdr("two")...)
+	first = append(first, marker, otherNode)
+	second := append(hdr("one"), marker, wanted)
+	second = append(second, hdr("two")...)
+	pages = [][]string{first, second}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n, err := strconv.Atoi(r.URL.Query().Get("page"))
+		if err != nil || n < 0 || n >= len(pages) {
+			http.Error(w, "invalid page", 400)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(pages[n])
+	}))
+	defer srv.Close()
+	client := model.NewAPIv4Client(srv.URL)
+	cursor := map[string]string{"one": marker, "two": marker}
+	raw, err := pollLogPages(t.Context(), client, cursor, time.Time{})
+	require.NoError(t, err)
+	filtered, err := filterLogEntries(raw, "example.test", time.Time{})
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{wanted, otherNode}, filtered)
+	repeated, err := pollLogPages(t.Context(), client, cursor, time.Time{})
+	require.NoError(t, err)
+	require.Empty(t, repeated)
 }
 
 func TestFilterLogEntries(t *testing.T) {
