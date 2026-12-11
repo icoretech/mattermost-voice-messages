@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/mattermost/mattermost/server/public/model"
 	"github.com/mattermost/mattermost/server/public/plugin/plugintest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -142,21 +143,29 @@ func TestConfigurationTranscriptionOptionsMatchManifestSettings(t *testing.T) {
 	assert.Equal(t, quantizationSetting.Default, defaultClientTranscriptionQuantization())
 }
 
-func TestOnConfigurationChangeLoadsConfiguration(t *testing.T) {
+func hostConfiguration(settings map[string]any) *model.Config {
+	return &model.Config{PluginSettings: model.PluginSettings{Plugins: map[string]map[string]any{manifest.Id: settings}}}
+}
+
+func TestOnConfigurationChangePrefersNativeKeysAndReadsLegacySettings(t *testing.T) {
 	api := &plugintest.API{}
 	p := &Plugin{}
-	p.API = api
-
-	api.On("LoadPluginConfiguration", mock.AnythingOfType("*main.configuration")).Run(func(args mock.Arguments) {
-		configuration := args.Get(0).(*configuration)
-		configuration.EnableClientTranscription = new(true)
-		configuration.ClientTranscriptionModel = "whisper-base"
-	}).Return(nil)
+	p.SetAPI(api)
+	api.On("GetConfig").Return(hostConfiguration(map[string]any{
+		"MaxVoiceMessageSizeMB": 99, "maxvoicemessagesizemb": 0,
+		"EnableVoiceMessages": true, "enablevoicemessages": false,
+		"ClientTranscriptionLanguage": "ko", "clienttranscriptionlanguage": "",
+		"EnableClientTranscription": true, "CLIENTTRANSCRIPTIONMODEL": "whisper-base",
+	})).Once()
 
 	require.NoError(t, p.OnConfigurationChange())
-	loaded := p.getConfiguration()
-	assert.True(t, loaded.clientTranscriptionEnabled())
-	assert.Equal(t, "whisper-base", loaded.clientTranscriptionModel())
+	loaded := p.getConfiguration().clientConfiguration()
+	assert.False(t, loaded.VoiceMessagesEnabled)
+	assert.Zero(t, loaded.MaxVoiceMessageBytes)
+	assert.Empty(t, loaded.ClientTranscriptionLanguage)
+	assert.True(t, loaded.ClientTranscriptionEnabled)
+	assert.Equal(t, "whisper-base", loaded.ClientTranscriptionModel)
+	assert.True(t, loaded.UploadedAudioPreviewEnabled)
 	api.AssertExpectations(t)
 }
 
@@ -192,19 +201,17 @@ func TestOnConfigurationChangeMigratesLegacyModel(t *testing.T) {
 			api := &plugintest.API{}
 			p := &Plugin{}
 			p.API = api
-			api.On("LoadPluginConfiguration", mock.AnythingOfType("*main.configuration")).Run(func(args mock.Arguments) {
-				loaded := args.Get(0).(*configuration)
-				*loaded = configuration{
-					EnableVoiceMessages:             new(false),
-					EnableUploadedAudioPreview:      new(false),
-					EnableClientTranscription:       new(true),
-					ClientTranscriptionAutoStart:    new(true),
-					ClientTranscriptionModel:        " whisper-large-v3 ",
-					ClientTranscriptionQuantization: tc.precision,
-					ClientTranscriptionLanguage:     " it ",
-				}
-			}).Return(nil).Twice()
-			api.On("GetConfig").Return(testServerConfig(100 * 1024 * 1024)).Once()
+			cfg := testServerConfig(100 * bytesPerMiB)
+			cfg.PluginSettings = hostConfiguration(map[string]any{
+				"enablevoicemessages":             false,
+				"enableuploadedaudiopreview":      false,
+				"enableclienttranscription":       true,
+				"clienttranscriptionautostart":    true,
+				"clienttranscriptionmodel":        " whisper-large-v3 ",
+				"clienttranscriptionquantization": tc.precision,
+				"clienttranscriptionlanguage":     " it ",
+			}).PluginSettings
+			api.On("GetConfig").Return(cfg).Times(3)
 			api.On("LogInfo", mock.Anything, "model", "whisper-large-v3-turbo", "quantization", tc.wantPrecision).Once()
 
 			// When the saved configuration is loaded again by Mattermost.
@@ -235,13 +242,14 @@ func TestOnConfigurationChangeMigratesLegacyModel(t *testing.T) {
 
 func TestOnConfigurationChangeRejectsInvalidSavedConfiguration(t *testing.T) {
 	for _, tc := range []struct {
-		name   string
-		config configuration
+		name     string
+		settings map[string]any
 	}{
-		{name: "unknown model", config: configuration{ClientTranscriptionModel: "unknown"}},
-		{name: "legacy invalid precision", config: configuration{ClientTranscriptionModel: "whisper-large-v3", ClientTranscriptionQuantization: "int8"}},
-		{name: "legacy invalid language", config: configuration{ClientTranscriptionModel: "whisper-large-v3", ClientTranscriptionLanguage: "en_US"}},
-		{name: "tdt q4", config: configuration{ClientTranscriptionModel: "parakeet-tdt-0.6b-v3", ClientTranscriptionQuantization: "q4"}},
+		{name: "unknown model", settings: map[string]any{"clienttranscriptionmodel": "unknown"}},
+		{name: "legacy invalid precision", settings: map[string]any{"clienttranscriptionmodel": "whisper-large-v3", "clienttranscriptionquantization": "int8"}},
+		{name: "legacy invalid language", settings: map[string]any{"clienttranscriptionmodel": "whisper-large-v3", "clienttranscriptionlanguage": "en_US"}},
+		{name: "tdt q4", settings: map[string]any{"clienttranscriptionmodel": "parakeet-tdt-0.6b-v3", "clienttranscriptionquantization": "q4"}},
+		{name: "mistyped persisted flag", settings: map[string]any{"enablevoicemessages": "false"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Given an invalid saved configuration and an existing working configuration.
@@ -249,9 +257,7 @@ func TestOnConfigurationChangeRejectsInvalidSavedConfiguration(t *testing.T) {
 			p := &Plugin{}
 			p.API = api
 			p.setConfiguration(&configuration{ClientTranscriptionModel: "whisper-base"})
-			api.On("LoadPluginConfiguration", mock.AnythingOfType("*main.configuration")).Run(func(args mock.Arguments) {
-				*args.Get(0).(*configuration) = tc.config
-			}).Return(nil).Once()
+			api.On("GetConfig").Return(hostConfiguration(tc.settings)).Once()
 
 			// When configuration loading validates the input before any migration.
 			err := p.OnConfigurationChange()
@@ -271,12 +277,10 @@ func TestOnConfigurationChangeAcceptsTDTPrecisions(t *testing.T) {
 			api := &plugintest.API{}
 			p := &Plugin{}
 			p.API = api
-			api.On("LoadPluginConfiguration", mock.AnythingOfType("*main.configuration")).Run(func(args mock.Arguments) {
-				*args.Get(0).(*configuration) = configuration{
-					ClientTranscriptionModel:        "parakeet-tdt-0.6b-v3",
-					ClientTranscriptionQuantization: precision,
-				}
-			}).Return(nil).Once()
+			api.On("GetConfig").Return(hostConfiguration(map[string]any{
+				"clienttranscriptionmodel":        "parakeet-tdt-0.6b-v3",
+				"clienttranscriptionquantization": precision,
+			})).Once()
 
 			// When Mattermost loads the configuration.
 			require.NoError(t, p.OnConfigurationChange())

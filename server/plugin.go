@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"sync"
 
 	"github.com/gorilla/mux"
@@ -18,6 +19,13 @@ type Plugin struct {
 }
 
 func (p *Plugin) OnActivate() error {
+	// The SDK logs an initial OnConfigurationChange error but still calls OnActivate.
+	p.configurationLock.RLock()
+	ready := p.configuration != nil
+	p.configurationLock.RUnlock()
+	if !ready {
+		return errors.New("voice message configuration has not been loaded successfully")
+	}
 	p.router = p.initRouter()
 	return nil
 }

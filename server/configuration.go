@@ -255,36 +255,6 @@ func (p *Plugin) setConfiguration(configuration *configuration) {
 	p.configuration = configuration.Clone()
 }
 
-func (p *Plugin) OnConfigurationChange() error {
-	configuration := new(configuration)
-
-	if err := p.API.LoadPluginConfiguration(configuration); err != nil {
-		return fmt.Errorf("failed to load plugin configuration: %w", err)
-	}
-
-	if err := configuration.Validate(); err != nil {
-		return fmt.Errorf("invalid plugin configuration: %w", err)
-	}
-
-	// browser-whisper v2 removed large-v3. Keep saved v1 settings loadable,
-	// but do not rewrite invalid values or persist from the configuration callback.
-	if strings.TrimSpace(configuration.ClientTranscriptionModel) == "whisper-large-v3" {
-		configuration.ClientTranscriptionModel = "whisper-large-v3-turbo"
-		configuration.ClientTranscriptionQuantization = configuration.clientTranscriptionQuantization()
-		switch configuration.ClientTranscriptionQuantization {
-		case "hybrid", "fp32":
-			configuration.ClientTranscriptionQuantization = "q4"
-		}
-		previous := p.getConfiguration()
-		if previous.ClientTranscriptionModel != configuration.ClientTranscriptionModel || previous.ClientTranscriptionQuantization != configuration.ClientTranscriptionQuantization {
-			p.API.LogInfo("migrated retired whisper-large-v3 client transcription settings; save the replacement in System Console", "model", configuration.ClientTranscriptionModel, "quantization", configuration.ClientTranscriptionQuantization)
-		}
-	}
-
-	p.setConfiguration(configuration)
-	return nil
-}
-
 func (p *Plugin) handleGetConfig(w http.ResponseWriter, _ *http.Request) {
 	configuration := p.getConfiguration()
 	limits, err := p.voiceLimits(configuration)
@@ -293,6 +263,7 @@ func (p *Plugin) handleGetConfig(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	config := configuration.clientConfiguration()
+	config.VoiceMessagesEnabled = config.VoiceMessagesEnabled && limits.attachmentsEnabled
 	config.MaxVoiceMessageBytes = limits.maxBytes
 	config.MaxRecordingDurationMS = limits.maxDurationMS
 
