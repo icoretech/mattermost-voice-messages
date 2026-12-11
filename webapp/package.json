@@ -50,7 +50,6 @@
     "@parcel/watcher@2.6.0": true,
     "fsevents@2.3.3": true,
     "protobufjs@7.6.6": true,
-    "sharp@0.35.5": true,
     "onnxruntime-node@1.30.0": false
   }
 }
