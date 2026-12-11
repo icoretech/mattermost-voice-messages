@@ -5,7 +5,10 @@ export const preferredAudioMimeTypes = [
 ] as const;
 
 export function selectAudioMimeType(): string | undefined {
-  if (typeof MediaRecorder === "undefined") {
+  if (
+    typeof MediaRecorder === "undefined" ||
+    typeof MediaRecorder.isTypeSupported !== "function"
+  ) {
     return undefined;
   }
 

@@ -70,6 +70,28 @@ describe("VoiceAudioPlayer preview", () => {
     expect(screen.getByText("0:04")).toBeInTheDocument();
   });
 
+  it("uses the final media duration when a recording initially reports an indefinite length", () => {
+    render(<VoiceAudioPlayer src="blob:upload" />);
+    Object.defineProperty(audio, "duration", {
+      configurable: true,
+      value: Infinity,
+    });
+    fireEvent.loadedMetadata(audio);
+    Object.defineProperty(audio, "duration", { configurable: true, value: 6 });
+    fireEvent.durationChange(audio);
+    expect(screen.getByText("0:00 / 0:06")).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("slider"), { target: { value: "50" } });
+    expect(audio.currentTime).toBe(3);
+  });
+
+  it("offers a working audio fallback for a recording preview on playback error", () => {
+    renderPreview();
+    fireEvent.error(audio);
+    expect(
+      screen.getByRole("link", { name: "Open audio file" }),
+    ).toHaveAttribute("href", "blob:recording-preview");
+  });
+
   it("updates waveform progress when audio time advances", () => {
     // Given a recording preview with its audio at one second.
     renderPreview();

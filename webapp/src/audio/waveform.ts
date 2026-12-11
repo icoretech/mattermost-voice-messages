@@ -21,7 +21,12 @@ export function normalizeWaveformPeaks(
 
   const peaks: number[] = [];
   for (const valuePeak of value) {
-    const peak = typeof valuePeak === "number" ? valuePeak : Number(valuePeak);
+    if (
+      typeof valuePeak !== "number" &&
+      (typeof valuePeak !== "string" || !valuePeak.trim())
+    )
+      continue;
+    const peak = Number(valuePeak);
     if (Number.isFinite(peak)) {
       peaks.push(Math.min(1, Math.max(0, peak)));
     }
@@ -67,31 +72,20 @@ export async function extractWaveformPeaksFromBlob(
   blob: Blob,
   barCount = waveformBarCount,
 ): Promise<WaveformPeaks | undefined> {
-  return extractWaveformPeaksFromArrayBuffer(
-    await blob.arrayBuffer(),
-    barCount,
-  );
-}
-
-async function extractWaveformPeaksFromArrayBuffer(
-  arrayBuffer: ArrayBuffer,
-  barCount: number,
-): Promise<WaveformPeaks | undefined> {
   const AudioContextCtor = getAudioContextConstructor();
-  if (!AudioContextCtor || arrayBuffer.byteLength === 0) {
-    return undefined;
-  }
-
-  const audioContext = new AudioContextCtor();
+  if (!AudioContextCtor || !blob.size) return undefined;
+  let audioContext: BrowserAudioContext | undefined;
   try {
-    const audioBuffer = await audioContext.decodeAudioData(
-      arrayBuffer.slice(0),
-    );
-    return extractWaveformPeaksFromAudioBuffer(audioBuffer, barCount);
+    const bytes = await blob.arrayBuffer();
+    audioContext = new AudioContextCtor();
+    // Blob.arrayBuffer() returns a fresh buffer; decoding can take ownership.
+    const decoded = await audioContext.decodeAudioData(bytes);
+    return extractWaveformPeaksFromAudioBuffer(decoded, barCount);
   } catch {
+    // A waveform is optional. The original Blob remains available for review and sending.
     return undefined;
   } finally {
-    await audioContext.close().catch(() => undefined);
+    await audioContext?.close().catch(() => undefined);
   }
 }
 

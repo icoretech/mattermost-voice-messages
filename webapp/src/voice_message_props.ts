@@ -4,7 +4,6 @@ import { normalizeWaveformPeaks, type WaveformPeaks } from "./audio/waveform";
 type RawVoiceMessageProps = Record<string, unknown>;
 
 export type VoiceMessageProps = {
-  fileId?: string;
   durationMs?: number;
   waveform?: WaveformPeaks;
 };
@@ -37,12 +36,10 @@ export function getVoiceMessageProps(
   }
 
   return {
-    fileId:
-      typeof voiceMessage.file_id === "string"
-        ? voiceMessage.file_id
-        : undefined,
     durationMs:
-      typeof voiceMessage.duration_ms === "number"
+      typeof voiceMessage.duration_ms === "number" &&
+      Number.isFinite(voiceMessage.duration_ms) &&
+      voiceMessage.duration_ms > 0
         ? voiceMessage.duration_ms
         : undefined,
     waveform: normalizeWaveformPeaks(voiceMessage.waveform),

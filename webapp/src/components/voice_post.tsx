@@ -17,18 +17,15 @@ export function VoicePostComponent({
   isRHS = false,
 }: VoicePostComponentProps) {
   const voiceMessage = getVoiceMessageProps(post);
-  const fileId = voiceMessage?.fileId || post.file_ids?.[0] || "";
+  const fileId = post.file_ids?.[0] || "";
   const durationMs = voiceMessage?.durationMs ?? 0;
   const waveform = voiceMessage?.waveform;
-  const fileUrl = fileId
-    ? getMattermostFileUrl(fileId, post.update_at || 0)
-    : "";
+  const fileUrl = fileId ? getMattermostFileUrl(fileId) : "";
 
   return (
     <VoiceAudioPlayer
       src={fileUrl}
       durationMs={durationMs}
-      fallbackHref={fileUrl}
       compact={compactDisplay || isRHS}
       waveform={waveform}
     />

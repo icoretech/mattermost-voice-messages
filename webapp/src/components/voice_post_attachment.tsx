@@ -22,6 +22,7 @@ export function createVoicePostAttachmentComponent(
     const shouldRender = Boolean(
       post &&
         post.delete_at === 0 &&
+        post.file_ids?.length === 1 &&
         hasVoiceMessage &&
         (post.type as string) !== legacyVoicePostType,
     );

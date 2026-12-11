@@ -44,6 +44,16 @@ vi.mock("browser-whisper", async (importOriginal) => ({
   }),
 }));
 
+// Exercise recorder + real transcription runtime; the Chrome smoke covers the iframe transport.
+vi.mock("../transcription/transcription_frame", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../transcription/transcription_frame")
+  >()),
+  transcribeVoiceMessageBlobInFrame: (
+    await import("../transcription/transcription_runtime")
+  ).transcribeVoiceMessageBlobDirect,
+}));
+
 type FakeTrack = {
   stop: ReturnType<typeof vi.fn>;
 };
@@ -169,7 +179,6 @@ function installRecorderEnvironment(
     },
   });
   vi.stubGlobal("MediaRecorder", FakeMediaRecorder);
-  vi.stubGlobal("crossOriginIsolated", true);
   installFetchMock(options);
   vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:voice-message");
   vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
@@ -188,7 +197,7 @@ async function recordAndReview() {
   expect(
     await screen.findByRole("button", { name: "Stop recording" }),
   ).toBeInTheDocument();
-  Date.now = vi.fn(() => 3_000);
+  vi.spyOn(performance, "now").mockReturnValue(3_000);
   fireEvent.click(screen.getByRole("button", { name: "Stop recording" }));
   expect(
     await screen.findByRole("button", { name: "Send voice message" }),
@@ -197,7 +206,6 @@ async function recordAndReview() {
 
 describe("VoiceRecorderAction", () => {
   const originalMediaDevices = navigator.mediaDevices;
-  const realDateNow = Date.now;
   const originalPause = HTMLMediaElement.prototype.pause;
 
   beforeEach(() => {
@@ -210,14 +218,13 @@ describe("VoiceRecorderAction", () => {
     });
     FakeMediaRecorder.instances = [];
     FakeMediaRecorder.isTypeSupported.mockReturnValue(true);
-    Date.now = vi.fn(() => 1_000);
+    vi.spyOn(performance, "now").mockReturnValue(1_000);
     HTMLMediaElement.prototype.pause = vi.fn();
   });
 
   afterEach(() => {
     cleanup();
     vi.useRealTimers();
-    Date.now = realDateNow;
     HTMLMediaElement.prototype.pause = originalPause;
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
@@ -238,7 +245,15 @@ describe("VoiceRecorderAction", () => {
       />,
     );
 
-    await recordAndReview();
+    vi.spyOn(Date, "now").mockReturnValue(1800000000000);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Record voice message" }),
+    );
+    await screen.findByRole("button", { name: "Stop recording" });
+    vi.mocked(Date.now).mockReturnValue(1799999990000);
+    vi.mocked(performance.now).mockReturnValue(3000);
+    fireEvent.click(screen.getByRole("button", { name: "Stop recording" }));
+    await screen.findByRole("button", { name: "Send voice message" });
     expect(track.stop).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole("button", { name: "Send voice message" }));
@@ -297,9 +312,9 @@ describe("VoiceRecorderAction", () => {
     );
     await screen.findByRole("button", { name: "Stop recording" });
     FakeMediaRecorder.instances[0].stopDelayMs = 100;
-    Date.now = vi.fn(() => 5_000);
+    vi.spyOn(performance, "now").mockReturnValue(5_000);
     fireEvent.click(screen.getByRole("button", { name: "Stop recording" }));
-    Date.now = vi.fn(() => 1_781_815_732_000);
+    vi.spyOn(performance, "now").mockReturnValue(1_781_815_732_000);
 
     expect(
       await screen.findByRole("button", { name: "Send voice message" }),
@@ -698,6 +713,16 @@ describe("VoiceRecorderAction", () => {
     expect(sendButton).toBeEnabled();
     fireEvent.change(transcript, { target: { value: "edited transcript" } });
     expect(transcript).toHaveValue("edited transcript");
+    fireEvent.change(transcript, { target: { value: "" } });
+    expect(
+      screen.getByRole("textbox", { name: "Voice message transcript" }),
+    ).toBe(transcript);
+    fireEvent.change(transcript, { target: { value: "replacement caption" } });
+    fireEvent.click(sendButton);
+    await waitFor(() => expect(getUploadFetchCalls()).toHaveLength(1));
+    const form = getUploadFetchCalls()[0][1]?.body;
+    if (!(form instanceof FormData)) throw new Error("Missing voice upload");
+    expect(form.get("transcript")).toBe("replacement caption");
   });
 
   it("auto-starts transcription after recording review is created", async () => {
@@ -762,7 +787,7 @@ describe("VoiceRecorderAction", () => {
       await screen.findByRole("button", { name: "Record voice message" }),
     );
     await screen.findByRole("button", { name: "Stop recording" });
-    Date.now = vi.fn(() => 3_000);
+    vi.spyOn(performance, "now").mockReturnValue(3_000);
     fireEvent.click(screen.getByRole("button", { name: "Stop recording" }));
     fireEvent.click(screen.getByRole("button", { name: "Cancel recording" }));
     await act(async () => decoding.resolve([0.5]));
@@ -816,7 +841,7 @@ describe("VoiceRecorderAction", () => {
         screen.queryByRole("button", { name: "Send voice message" }),
       ).not.toBeInTheDocument();
       await screen.findByRole("button", { name: "Record voice message" });
-      Date.now = vi.fn(() => 1_000);
+      vi.spyOn(performance, "now").mockReturnValue(1_000);
       await recordAndReview();
       fireEvent.click(
         screen.getByRole("button", { name: "Send voice message" }),
@@ -827,6 +852,25 @@ describe("VoiceRecorderAction", () => {
       expect(form.get("root_id")).toBe(nextDraft.rootId);
     },
   );
+
+  it("releases the microphone and offers retry if format negotiation throws", async () => {
+    const track = { stop: vi.fn() };
+    installRecorderEnvironment(track);
+    FakeMediaRecorder.isTypeSupported.mockImplementationOnce(() => {
+      throw new Error("Encoder unavailable");
+    });
+    render(<VoiceRecorderAction draft={{ channelId: "channel-id" }} />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Record voice message" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Encoder unavailable",
+    );
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(
+      screen.getByRole("button", { name: "Record voice message" }),
+    ).toBeEnabled();
+  });
 
   it("stops the microphone and reports recorder start errors", async () => {
     const track = { stop: vi.fn() };
@@ -915,7 +959,9 @@ describe("VoiceRecorderAction", () => {
     const recorder = FakeMediaRecorder.instances[0];
     expect(recorder.timeslice).toBe(250);
     recorder.stopDelayMs = 1000;
-    vi.useFakeTimers();
+    vi.useFakeTimers({
+      toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"],
+    });
     // Restart the recording with fake timers so its own interval is controlled.
     fireEvent.click(screen.getByRole("button", { name: "Cancel recording" }));
     await act(async () =>
@@ -925,11 +971,11 @@ describe("VoiceRecorderAction", () => {
     );
     const activeRecorder = FakeMediaRecorder.instances[1];
     activeRecorder.stopDelayMs = 1000;
-    Date.now = vi.fn(() => 4100);
+    vi.spyOn(performance, "now").mockReturnValue(4100);
     await act(async () => vi.advanceTimersByTime(250));
     expect(activeRecorder.state).toBe("inactive");
     expect(track.stop).toHaveBeenCalledTimes(2);
-    Date.now = vi.fn(() => 9000);
+    vi.spyOn(performance, "now").mockReturnValue(9000);
     await act(async () => vi.advanceTimersByTime(1000));
     expect(
       screen.getByRole("button", { name: "Send voice message" }),
@@ -968,7 +1014,7 @@ describe("VoiceRecorderAction", () => {
       await screen.findByRole("button", { name: "Stop recording" });
       const recorder = FakeMediaRecorder.instances[0];
       recorder.finalChunk = "x".repeat(flushBytes);
-      Date.now = vi.fn(() => 3000);
+      vi.spyOn(performance, "now").mockReturnValue(3000);
       await act(async () => recorder.emitChunk(800));
       expect(recorder.state).toBe("recording");
       expect(screen.getByRole("status")).toHaveTextContent("Approaching limit");
@@ -1012,9 +1058,11 @@ describe("VoiceRecorderAction", () => {
     const record = await screen.findByRole("button", {
       name: "Record voice message",
     });
-    vi.useFakeTimers();
+    vi.useFakeTimers({
+      toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"],
+    });
     await act(async () => fireEvent.click(record));
-    Date.now = vi.fn(() => 7 * 3600000);
+    vi.spyOn(performance, "now").mockReturnValue(7 * 3600000);
     await act(async () => vi.advanceTimersByTime(250));
     expect(FakeMediaRecorder.instances[0].state).toBe("recording");
     await act(async () =>
@@ -1075,7 +1123,7 @@ describe("VoiceRecorderAction", () => {
         await screen.findByRole("button", { name: "Record voice message" }),
       );
       await screen.findByRole("button", { name: "Stop recording" });
-      Date.now = vi.fn(() => 1000 + durationMs);
+      vi.spyOn(performance, "now").mockReturnValue(1000 + durationMs);
       fireEvent.click(screen.getByRole("button", { name: "Stop recording" }));
       const send = await screen.findByRole("button", {
         name: "Send voice message",
@@ -1096,7 +1144,7 @@ describe("VoiceRecorderAction", () => {
       await screen.findByRole("button", { name: "Record voice message" }),
     );
     await screen.findByRole("button", { name: "Stop recording" });
-    Date.now = vi.fn(() => 3000);
+    vi.spyOn(performance, "now").mockReturnValue(3000);
     await act(async () => FakeMediaRecorder.instances[0].emitChunk(1500));
     expect(
       screen.getByRole("button", { name: "Send voice message" }),
@@ -1122,7 +1170,7 @@ describe("VoiceRecorderAction", () => {
       await screen.findByRole("button", { name: "Record voice message" }),
     );
     await screen.findByRole("button", { name: "Stop recording" });
-    Date.now = vi.fn(() => 4500);
+    vi.spyOn(performance, "now").mockReturnValue(4500);
     await act(async () => FakeMediaRecorder.instances[0].emitChunk(950));
     expect(screen.getByRole("status")).toHaveTextContent("duration limit");
     expect(
@@ -1144,12 +1192,14 @@ describe("VoiceRecorderAction", () => {
     const record = await screen.findByRole("button", {
       name: "Record voice message",
     });
-    vi.useFakeTimers();
+    vi.useFakeTimers({
+      toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"],
+    });
     await act(async () => fireEvent.click(record));
     const recorder = FakeMediaRecorder.instances[0];
     recorder.stopDelayMs = 1000;
     fireEvent.click(screen.getByRole("button", { name: "Cancel recording" }));
-    Date.now = vi.fn(() => 999999);
+    vi.spyOn(performance, "now").mockReturnValue(999999);
     await act(async () => vi.advanceTimersByTime(1000));
     expect(vi.getTimerCount()).toBe(0);
     expect(URL.createObjectURL).not.toHaveBeenCalled();
@@ -1168,7 +1218,7 @@ describe("VoiceRecorderAction", () => {
       await recordAndReview();
       fireEvent.click(screen.getByRole("button", { name: "Cancel recording" }));
       installFetchMock({ config: { client_transcription_enabled: enabled } });
-      Date.now = vi.fn(() => 1000);
+      vi.spyOn(performance, "now").mockReturnValue(1000);
       await recordAndReview();
       const control = screen.queryByRole("button", {
         name: "Transcribe voice message locally",
@@ -1189,7 +1239,7 @@ describe("VoiceRecorderAction", () => {
       await screen.findByRole("button", { name: "Record voice message" }),
     );
     await screen.findByRole("button", { name: "Stop recording" });
-    Date.now = vi.fn(() => 3000);
+    vi.spyOn(performance, "now").mockReturnValue(3000);
     await act(async () => FakeMediaRecorder.instances[0].emitChunk(1500));
     expect(extractWaveformPeaksFromBlob).not.toHaveBeenCalled();
     expect(
@@ -1225,7 +1275,7 @@ describe("VoiceRecorderAction", () => {
       await screen.findByRole("button", { name: "Record voice message" }),
     );
     await screen.findByRole("button", { name: "Stop recording" });
-    Date.now = vi.fn(() => 3000);
+    vi.spyOn(performance, "now").mockReturnValue(3000);
     await act(async () => FakeMediaRecorder.instances[0].emitChunk(1500));
     const response = Promise.withResolvers<Response>();
     vi.mocked(fetch).mockReturnValueOnce(response.promise);

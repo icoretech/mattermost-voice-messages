@@ -226,7 +226,7 @@ function ReviewPanel({
               </button>
             </div>
           ) : null}
-          {transcript && transcriptionStatus !== "transcribing" ? (
+          {transcriptionStatus === "complete" ? (
             <>
               <textarea
                 className="VoiceRecorderAction__transcriptTextarea"
@@ -350,22 +350,26 @@ function IdleMicButton({
 
 export function VoiceRecorderAction({ draft }: VoiceRecorderActionProps) {
   return (
-    <VoiceRecorderSession
+    <ConfiguredVoiceRecorder
       key={`${draft.channelId}:${draft.rootId ?? ""}`}
       draft={draft}
     />
   );
 }
 
-function VoiceRecorderSession({ draft }: VoiceRecorderActionProps) {
-  const anchorRef = useRef<HTMLSpanElement | null>(null);
+function ConfiguredVoiceRecorder({ draft }: VoiceRecorderActionProps) {
   const { config, loading } = useVoiceMessagesClientConfig();
+  if (loading || !config.voiceMessagesEnabled) return null;
+  return <VoiceRecorderSession draft={draft} config={config} />;
+}
+
+function VoiceRecorderSession({
+  draft,
+  config,
+}: VoiceRecorderActionProps & { config: VoiceMessagesClientConfig }) {
+  const anchorRef = useRef<HTMLSpanElement | null>(null);
   const controller = useVoiceRecorderController(draft, config);
   const portalTarget = useComposerActionsTarget(anchorRef);
-
-  if (loading || !config.voiceMessagesEnabled) {
-    return null;
-  }
 
   let content: React.ReactNode;
   switch (controller.status) {

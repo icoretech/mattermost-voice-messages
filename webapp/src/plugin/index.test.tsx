@@ -49,6 +49,9 @@ describe("plugin admin console integration", () => {
     ).toHaveBeenCalledExactlyOnceWith("ProjectLinks", ProjectLinks, {
       showTitle: false,
     });
+    // Mattermost invokes file-preview overrides in its modal. A null renderer
+    // there would suppress the native preview, even on surfaces without our player.
+    expect(registry.registerFilePreviewComponent).not.toHaveBeenCalled();
     expect(registry.registerAdminConsolePlugin).not.toHaveBeenCalled();
     expect(manifest.settings_schema.header).toBe("");
     expect(manifest.settings_schema.settings[0]).toMatchObject({

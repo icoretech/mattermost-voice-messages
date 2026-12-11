@@ -14,7 +14,6 @@ type PlaybackSpeed = (typeof playbackSpeeds)[number];
 export type VoiceAudioPlayerProps = {
   src: string;
   durationMs?: number;
-  fallbackHref?: string;
   compact?: boolean;
   waveform?: WaveformPeaks;
   variant?: "post" | "preview";
@@ -134,7 +133,7 @@ function useVoiceAudioPlayback(
 ) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [state, dispatch] = useReducer(playerReducer, initialPlayerState);
-  const resolvedDurationMs = durationMs || state.metadataDurationMs;
+  const resolvedDurationMs = state.metadataDurationMs || durationMs;
   const durationForProgress = Math.max(0, resolvedDurationMs);
   useEffect(() => {
     if (!src) {
@@ -147,12 +146,10 @@ function useVoiceAudioPlayback(
     audioRef.current = audio;
 
     const handleLoadedMetadata = () => {
-      if (durationMs === 0) {
-        dispatch({
-          type: "metadata-loaded",
-          durationMs: getAudioDurationMs(audio, 0),
-        });
-      }
+      dispatch({
+        type: "metadata-loaded",
+        durationMs: getAudioDurationMs(audio, 0),
+      });
     };
     const handleTimeUpdate = () => {
       dispatch({ type: "time-updated", elapsedMs: audio.currentTime * 1000 });
@@ -167,6 +164,7 @@ function useVoiceAudioPlayback(
     const handleError = () => dispatch({ type: "audio-error" });
 
     audio.addEventListener("loadedmetadata", handleLoadedMetadata);
+    audio.addEventListener("durationchange", handleLoadedMetadata);
     audio.addEventListener("timeupdate", handleTimeUpdate);
     audio.addEventListener("ended", handleEnded);
     audio.addEventListener("pause", handlePause);
@@ -174,6 +172,7 @@ function useVoiceAudioPlayback(
 
     return () => {
       audio.removeEventListener("loadedmetadata", handleLoadedMetadata);
+      audio.removeEventListener("durationchange", handleLoadedMetadata);
       audio.removeEventListener("timeupdate", handleTimeUpdate);
       audio.removeEventListener("ended", handleEnded);
       audio.removeEventListener("pause", handlePause);
@@ -238,7 +237,6 @@ function useVoiceAudioPlayback(
 function VoiceAudioPlayerSession({
   src,
   durationMs = 0,
-  fallbackHref,
   compact = false,
   waveform,
   variant = "post",
@@ -273,12 +271,13 @@ function VoiceAudioPlayerSession({
   if (!src || state.audioError) {
     return (
       <div className="VoiceMessagePost VoiceMessagePost--fallback">
-        <a
-          href={fallbackHref || "#"}
-          onClick={fallbackHref ? undefined : (event) => event.preventDefault()}
-        >
-          Open audio file
-        </a>
+        {src ? (
+          <a href={src} target="_blank" rel="noopener noreferrer">
+            Open audio file
+          </a>
+        ) : (
+          <span>Audio file unavailable</span>
+        )}
       </div>
     );
   }

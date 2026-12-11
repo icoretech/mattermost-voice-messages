@@ -78,7 +78,7 @@ describe("VoicePostComponent", () => {
     vi.unstubAllGlobals();
   });
 
-  it("uses voice message props before post file ids", () => {
+  it("uses the attached file when post props refer to a different file", () => {
     render(
       <VoicePostComponent
         post={makePost({
@@ -95,7 +95,7 @@ describe("VoicePostComponent", () => {
 
     expect(getCreatedAudio()).toHaveAttribute(
       "src",
-      "/api/v4/files/prop-file?t=123",
+      "/api/v4/files/fallback-file",
     );
     expect(screen.getByText("0:00 / 1:05")).toBeInTheDocument();
   });
@@ -112,7 +112,7 @@ describe("VoicePostComponent", () => {
 
     expect(getCreatedAudio()).toHaveAttribute(
       "src",
-      "/api/v4/files/fallback-file?t=123",
+      "/api/v4/files/fallback-file",
     );
   });
 
@@ -211,7 +211,7 @@ describe("VoicePostComponent", () => {
 
     expect(getCreatedAudio()).toHaveAttribute(
       "src",
-      "/api/v4/files/fallback-file?t=123",
+      "/api/v4/files/fallback-file",
     );
   });
 
@@ -284,13 +284,34 @@ describe("VoicePostComponent", () => {
     expect(screen.getByText("0:02 / 0:02")).toBeInTheDocument();
   });
 
-  it("shows fallback link without a file id", () => {
+  it("shows an unavailable status without a file id", () => {
     render(<VoicePostComponent post={makePost()} />);
 
-    expect(
-      screen.getByRole("link", { name: "Open audio file" }),
-    ).toHaveAttribute("href", "#");
+    expect(screen.getByText("Audio file unavailable")).toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
+  it("keeps playback position when only the transcript is edited", () => {
+    const post = makePost({
+      file_ids: ["file-id"],
+      props: { voice_message: { duration_ms: 4_000 } },
+    });
+    const { rerender } = render(<VoicePostComponent post={post} />);
+    const audio = getCreatedAudio();
+    audio.currentTime = 2;
+    fireEvent.timeUpdate(audio);
+    rerender(
+      <VoicePostComponent
+        post={{
+          ...post,
+          update_at: post.update_at + 500,
+          message: "Edited transcript",
+        }}
+      />,
+    );
+    expect(screen.getByText("0:02 / 0:04")).toBeInTheDocument();
+    expect(getCreatedAudio()).toBe(audio);
+  });
+
   it("resets audio state on source changes while preserving speed and ignoring stale play completion", async () => {
     const pendingPlay = Promise.withResolvers<void>();
     HTMLMediaElement.prototype.play = vi

@@ -81,10 +81,7 @@ describe("VoicePostAttachment", () => {
       />,
     );
 
-    expect(getCreatedAudio()).toHaveAttribute(
-      "src",
-      "/api/v4/files/file-id?t=123",
-    );
+    expect(getCreatedAudio()).toHaveAttribute("src", "/api/v4/files/file-id");
     expect(
       screen.getByRole("button", { name: "Play voice message" }),
     ).toBeInTheDocument();
@@ -104,7 +101,7 @@ describe("VoicePostAttachment", () => {
     expect(getPostById).toHaveBeenCalledWith("post-id");
     expect(getCreatedAudio()).toHaveAttribute(
       "src",
-      "/api/v4/files/resolved-file?t=123",
+      "/api/v4/files/resolved-file",
     );
   });
 
@@ -124,6 +121,20 @@ describe("VoicePostAttachment", () => {
       <Attachment post={makePost({ props: { voice_message: [] } })} />,
     );
 
+    expect(container).toBeEmptyDOMElement();
+    expect(createdAudios).toHaveLength(0);
+  });
+
+  it("leaves all files visible when a marked post has multiple attachments", () => {
+    const Attachment = createVoicePostAttachmentComponent(() => undefined);
+    const { container } = render(
+      <Attachment
+        post={makePost({
+          file_ids: ["first-file", "second-file"],
+          props: { voice_message: { file_id: "first-file" } },
+        })}
+      />,
+    );
     expect(container).toBeEmptyDOMElement();
     expect(createdAudios).toHaveLength(0);
   });

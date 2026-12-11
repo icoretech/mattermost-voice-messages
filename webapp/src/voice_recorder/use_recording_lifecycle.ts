@@ -55,7 +55,7 @@ export function useRecordingLifecycle() {
   const getElapsedRecordingMs = useCallback(() => {
     return startedAtRef.current === null
       ? 0
-      : Math.max(0, Date.now() - startedAtRef.current);
+      : Math.max(0, Math.round(performance.now() - startedAtRef.current));
   }, []);
 
   const stop = useCallback(
@@ -131,7 +131,7 @@ export function useRecordingLifecycle() {
   );
   const markStarted = useCallback(
     (limits: VoiceMessagesClientConfig) => {
-      startedAtRef.current = Date.now();
+      startedAtRef.current = performance.now();
       stoppedDurationMsRef.current = null;
       setElapsedMs(0);
       clearTimer();

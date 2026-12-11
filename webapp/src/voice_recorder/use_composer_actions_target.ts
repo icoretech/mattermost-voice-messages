@@ -1,8 +1,7 @@
 import { type RefObject, useEffect, useState } from "react";
 
-function findComposerActionsTarget(anchor: HTMLElement | null) {
-  const editorCell = anchor?.closest<HTMLElement>("#advancedTextEditorCell");
-  const sendButton = editorCell?.querySelector<HTMLElement>(
+function findComposerActionsTarget(editorCell: HTMLElement) {
+  const sendButton = editorCell.querySelector<HTMLElement>(
     '[data-testid="SendMessageButton"]',
   );
   const target = sendButton?.parentElement?.parentElement;
@@ -15,13 +14,12 @@ export function useComposerActionsTarget(
   const [target, setTarget] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
-    const updateTarget = () =>
-      setTarget(findComposerActionsTarget(anchorRef.current));
+    const root = anchorRef.current?.closest<HTMLElement>(
+      "#advancedTextEditorCell",
+    );
+    if (!root) return;
+    const updateTarget = () => setTarget(findComposerActionsTarget(root));
     updateTarget();
-
-    const root =
-      anchorRef.current?.closest<HTMLElement>("#advancedTextEditorCell") ??
-      document.body;
     const observer = new MutationObserver(updateTarget);
     observer.observe(root, { childList: true, subtree: true });
     return () => observer.disconnect();

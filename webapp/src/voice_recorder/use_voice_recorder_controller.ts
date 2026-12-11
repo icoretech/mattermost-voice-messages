@@ -27,7 +27,12 @@ export type RecorderStatus =
   | "uploading"
   | "error";
 
-export type TranscriptionStatus = "idle" | "transcribing" | "empty" | "error";
+export type TranscriptionStatus =
+  | "idle"
+  | "transcribing"
+  | "complete"
+  | "empty"
+  | "error";
 
 export type ReviewRecording = {
   id: number;
@@ -125,7 +130,7 @@ function useTranscriptionLifecycle() {
   const completeTranscription = useCallback((text: string) => {
     const completedTranscript = text.trim();
     setTranscript(completedTranscript);
-    setTranscriptionStatus(completedTranscript ? "idle" : "empty");
+    setTranscriptionStatus(completedTranscript ? "complete" : "empty");
     setTranscriptionError("");
     setTranscriptionProgressLabel("");
   }, []);
@@ -335,9 +340,10 @@ export function useVoiceRecorderController(
       return;
     }
     setStream(stream);
-    const selectedMimeType = selectAudioMimeType();
+    let selectedMimeType: string | undefined;
     let recorder: MediaRecorder;
     try {
+      selectedMimeType = selectAudioMimeType();
       recorder = new MediaRecorder(
         stream,
         selectedMimeType ? { mimeType: selectedMimeType } : undefined,
@@ -466,8 +472,6 @@ export function useVoiceRecorderController(
                   formatTranscriptionProgress(progress),
                 ),
               ),
-            onText: (textUpdate) =>
-              updateIfCurrent(() => setTranscript(textUpdate)),
           },
         );
 
@@ -495,7 +499,6 @@ export function useVoiceRecorderController(
       completeTranscription,
       failTranscription,
       review,
-      setTranscript,
       setTranscriptionProgressLabel,
     ],
   );
