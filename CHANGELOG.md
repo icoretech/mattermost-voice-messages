@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.4.1](https://github.com/icoretech/mattermost-voice-messages/compare/v0.4.0...v0.4.1) (2026-12-19)
+
+
+### Dependencies
+
+* update dependency @types/react to v19.3.4 ([#108](https://github.com/icoretech/mattermost-voice-messages/issues/108)) ([6963416](https://github.com/icoretech/mattermost-voice-messages/commit/69634168e499a27963ff78643f4ae939264d87a3))
+* update dependency global-agent to v4.1.10 ([#105](https://github.com/icoretech/mattermost-voice-messages/issues/105)) ([0148939](https://github.com/icoretech/mattermost-voice-messages/commit/014893997d9bb62b859d3fc5ec09a5c4cbb388a0))
+* update dependency global-agent to v4.1.11 ([#112](https://github.com/icoretech/mattermost-voice-messages/issues/112)) ([63b9c57](https://github.com/icoretech/mattermost-voice-messages/commit/63b9c57c9401a97d35b1d453b2323925521c1b93))
+* update dependency jsdom to v31.3.0 ([#107](https://github.com/icoretech/mattermost-voice-messages/issues/107)) ([cf8c34f](https://github.com/icoretech/mattermost-voice-messages/commit/cf8c34f91e6c7f6d43fceedfcbb8fab979ca57ac))
+* update dependency node to v26.15.1 ([#113](https://github.com/icoretech/mattermost-voice-messages/issues/113)) ([d822d53](https://github.com/icoretech/mattermost-voice-messages/commit/d822d53e017db9b22f6c0c35b26a52c1ba6da309))
+* update dependency vite to v8.4.3 ([#97](https://github.com/icoretech/mattermost-voice-messages/issues/97)) ([365f6cf](https://github.com/icoretech/mattermost-voice-messages/commit/365f6cf0f1fb2604d4e606a4af5b827aca8f264b))
+* update dependency vite to v8.4.4 ([#110](https://github.com/icoretech/mattermost-voice-messages/issues/110)) ([11484ce](https://github.com/icoretech/mattermost-voice-messages/commit/11484ce1fa2d673a7c979b945da50867ce139f5a))
+* update googleapis/release-please-action action to v5.0.3 ([#109](https://github.com/icoretech/mattermost-voice-messages/issues/109)) ([4bd8b4b](https://github.com/icoretech/mattermost-voice-messages/commit/4bd8b4b361fd11115c6f2e82bb64bc8464debe82))
+* update googleapis/release-please-action action to v5.0.4 ([#114](https://github.com/icoretech/mattermost-voice-messages/issues/114)) ([5c34adb](https://github.com/icoretech/mattermost-voice-messages/commit/5c34adb95f1439486bf1d309a3fa50d3b879a17d))
+
 ## [0.4.0](https://github.com/icoretech/mattermost-voice-messages/compare/v0.3.10...v0.4.0) (2026-12-11)
 
 
